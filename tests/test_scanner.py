@@ -98,9 +98,21 @@ class LibraryTest(unittest.TestCase):
             bad = root / "坏文件"
             bad.mkdir(parents=True)
             (bad / "movie.nfo").write_text("<movie>", encoding="utf-8")
+            write_video(bad / "坏文件.mp4")
             stats = scan_library(root)
         self.assertEqual(stats.bad_nfo, 1)
         self.assertEqual(stats.films, 0)
+
+    def test_nfo_without_video_is_orphan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "小电影"
+            orphan = root / "#未知女优" / "[ABC-001] 已删除影片"
+            orphan.mkdir(parents=True)
+            write_nfo(orphan / "movie.nfo", "ABC-001", ["已删演员"])
+            stats = scan_library(root)
+        self.assertEqual(stats.films, 0)
+        self.assertEqual(stats.orphan_nfo_dirs, 1)
+        self.assertEqual(stats.actress_count, 0)
 
 
 class HumanSizeTest(unittest.TestCase):

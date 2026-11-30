@@ -24,6 +24,7 @@ class FakeEmbyState:
             {"Id": "3", "Name": "共演者", "ImageTags": {}},
         ]
         self.page_size = 2
+        self.uploaded: list[tuple[str, bytes, str]] = []
 
 
 class FakeHandler(BaseHTTPRequestHandler):
@@ -73,10 +74,17 @@ class FakeHandler(BaseHTTPRequestHandler):
             self._send({"error": "not found"}, code=404)
 
     def do_POST(self) -> None:  # noqa: N802
-        if urlparse(self.path).path == "/Library/Refresh":
+        parsed = urlparse(self.path)
+        if parsed.path == "/Library/Refresh":
             self.state.refresh_calls += 1
             self.state.scan_start = "T1"
             self.state.scan_polls_left = 1
+            self._send({})
+        elif parsed.path.endswith("/Images/Primary"):
+            length = int(self.headers.get("Content-Length") or 0)
+            self.state.uploaded.append(
+                (parsed.path.split("/")[2], self.rfile.read(length), self.headers.get("Content-Type"))
+            )
             self._send({})
         else:
             self._send({"error": "not found"}, code=404)
@@ -136,6 +144,20 @@ class EmbyClientTest(unittest.TestCase):
         client = EmbyClient(self.client.host, "k", timeout=5)
         with self.assertRaises(EmbyError):
             client._request("/Library/DoesNotExist")
+
+    def test_upload_person_image_posts_base64(self) -> None:
+        self.client.upload_person_image("368", b"fake-jpeg-bytes")
+        self.assertEqual(len(self.state.uploaded), 1)
+        person_id, body, content_type = self.state.uploaded[0]
+        self.assertEqual(person_id, "368")
+        self.assertEqual(content_type, "image/jpeg")
+        import base64
+
+        self.assertEqual(base64.b64decode(body), b"fake-jpeg-bytes")
+
+    def test_upload_empty_image_raises(self) -> None:
+        with self.assertRaises(EmbyError):
+            self.client.upload_person_image("1", b"")
 
 
 if __name__ == "__main__":

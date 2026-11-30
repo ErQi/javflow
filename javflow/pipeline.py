@@ -15,7 +15,7 @@ from pathlib import Path
 from . import __version__
 from .config import Settings
 from .emby import EmbyClient, EmbyError, Library, Person
-from .gfriends import GfriendsIndex
+from .gfriends import GfriendsIndex, GfriendsReport, run_inputer
 from .inventory import Inventory, build_inventory
 from .javsp import ScrapeReport, scrape
 from .scanner import FAILED_DIRNAME, InputScan, LibraryStats, human_size, scan_input, scan_library
@@ -43,6 +43,14 @@ class PipelineResult:
     def failed(self) -> list[StageOutcome]:
         return [stage for stage in self.stages if stage.status == "fail"]
 
+    @property
+    def status(self) -> str:
+        if self.failed:
+            return "failed"
+        if any(stage.status == "warn" for stage in self.stages):
+            return "partial"
+        return "ok"
+
     def metrics(self) -> dict:
         return {stage.name: stage.metrics for stage in self.stages}
 
@@ -50,9 +58,10 @@ class PipelineResult:
 class Pipeline:
     """持有一次运行的上下文与阶段实现。"""
 
-    def __init__(self, settings: Settings, logger: logging.Logger) -> None:
+    def __init__(self, settings: Settings, logger: logging.Logger, log_file: Path | None = None) -> None:
         self.settings = settings
         self.logger = logger
+        self.log_file = log_file
         self.input_scan: InputScan = InputScan()
         self.library: LibraryStats = LibraryStats()
         self.scrape: ScrapeReport | None = None
@@ -60,6 +69,7 @@ class Pipeline:
         self.emby_library: Library | None = None
         self.persons: list[Person] = []
         self.inventory: Inventory | None = None
+        self.gfriends: GfriendsReport | None = None
         self._library_scanned = False
         self._persons_loaded = False
         self.run_dir: Path = settings.log_dir / time.strftime("javflow-%Y%m%d-%H%M%S")
@@ -74,6 +84,7 @@ class Pipeline:
 
     def run(self) -> PipelineResult:
         result = PipelineResult()
+        started_at = time.strftime("%Y-%m-%d %H:%M:%S")
         print(f"JavFlow {__version__} 开始执行（{'dry-run' if self.settings.dry_run else '正式运行'}）")
         total = len(self.settings.steps)
         for index, name in enumerate(self.settings.steps, start=1):
@@ -93,6 +104,12 @@ class Pipeline:
             mark = {"ok": "√", "warn": "!", "skip": "-", "fail": "×"}.get(outcome.status, "?")
             print(f"  {mark} {outcome.message}（{outcome.duration:.1f}s）")
         result.exit_code = 1 if result.failed else 0
+
+        from .report import render_console, write_artifacts  # 延迟导入，避免循环
+
+        write_artifacts(self, result, started_at)
+        print(render_console(self, result, self.log_file))
+        self.logger.info("流水线结束：status=%s，exit=%s", result.status, result.exit_code)
         return result
 
     # ------------------------------------------------------------ 阶段
@@ -116,6 +133,8 @@ class Pipeline:
             print(f"  跳过小于阈值的文件：{scan.skipped_small} 个")
         if lib.missing_nfo_dirs:
             print(f"  缺少 NFO 的目录：{lib.missing_nfo_dirs} 个")
+        if lib.orphan_nfo_dirs:
+            print(f"  仅有 NFO、影片已删除的目录：{lib.orphan_nfo_dirs} 个")
         if lib.bad_nfo:
             print(f"  无法解析的 NFO：{lib.bad_nfo} 个")
         metrics = {
@@ -124,6 +143,7 @@ class Pipeline:
             "library_films": lib.films,
             "actresses": lib.actress_count,
             "missing_nfo_dirs": lib.missing_nfo_dirs,
+            "orphan_nfo_dirs": lib.orphan_nfo_dirs,
         }
         return StageOutcome(
             name="files",
@@ -192,6 +212,10 @@ class Pipeline:
             self.library = scan_library(self.settings.javsp.library_dir)
             self._library_scanned = True
 
+    @property
+    def library_scanned(self) -> bool:
+        return self._library_scanned
+
     def _ensure_persons(self) -> None:
         """未跑 refresh 阶段时，按需只读拉取人员；失败则退化为纯本地盘点。"""
         if self._persons_loaded:
@@ -213,12 +237,7 @@ class Pipeline:
         self._ensure_library()
         self._ensure_persons()
         index = GfriendsIndex(self.settings.gfriends.home)
-        inventory = build_inventory(
-            self.library.actresses,
-            self.persons if self._persons_loaded else None,
-            index,
-        )
-        self.inventory = inventory
+        inventory = self._refresh_inventory(index)
 
         print(f"  演员：{inventory.total} 位；状态：{inventory.summary()}")
         if not index.has_repo_tree:
@@ -232,21 +251,102 @@ class Pipeline:
         missing = inventory.missing
         if missing:
             print(f"  无头像来源：{len(missing)} 位（本地与仓库都没有）")
+        unmatched = inventory.counts.get("unmatched", 0)
+        if unmatched:
+            print(f"  Emby 无此人：{unmatched} 位（影片可能尚未被媒体库识别）")
 
-        metrics = {
-            "actresses": inventory.total,
-            "imported": inventory.counts.get("imported", 0),
-            "actionable": len(actionable),
-            "missing": len(missing),
-            "repo_count": index.repo_count,
-            "emby_available": self._persons_loaded,
-        }
+        report: GfriendsReport | None = None
+        uploaded = 0
         status = "ok"
         message = f"{inventory.total} 位演员，待补全 {len(actionable)} 位"
         if not self._persons_loaded:
             status = "warn"
             message += "（Emby 不可用，仅本地盘点）"
+        elif not self.settings.dry_run:
+            initial_with_image = sum(1 for person in self.persons if person.has_image)
+            # 1) 本地/缓存头像直接上传：上游的增量逻辑不会重复导入这些文件
+            uploaded = self._import_local_avatars(inventory, index)
+            if uploaded:
+                if self.emby and self.emby_library:
+                    self.persons = self.emby.persons(self.emby_library.id)
+                inventory = self._refresh_inventory(index)
+                print(f"  本地头像直传：{uploaded} 枚")
+
+            # 2) 交给 Gfriends 下载仓库头像并处理增量更新
+            print("  调用 Gfriends Inputer 补全头像……")
+            report = run_inputer(self.settings, self.logger)
+            self.gfriends = report
+            if report.skipped:
+                status = "warn"
+                message = f"{inventory.total} 位演员，已导入 {initial_with_image} 位（跳过 Gfriends：{report.skipped}）"
+                print(f"  ! 跳过 Gfriends：{report.skipped}")
+            elif report.timed_out:
+                status = "fail"
+                message = f"头像补全超时（{report.duration:.0f}s）"
+                print(f"  × 头像补全超时（{report.duration:.0f}s）")
+            else:
+                if self.emby and self.emby_library:
+                    self.persons = self.emby.persons(self.emby_library.id)
+                final_with_image = sum(1 for person in self.persons if person.has_image)
+                report.persons_with_image_before = initial_with_image
+                report.persons_with_image_after = final_with_image
+                inventory = self._refresh_inventory(index)
+                print(
+                    f"  完成：本地直传 {uploaded} 枚，上游报告导入 {report.imported} 枚，"
+                    f"库内头像 {initial_with_image} → {final_with_image}，"
+                    f"剩余待补全 {len(inventory.actionable)} 位"
+                )
+                message = (
+                    f"{inventory.total} 位演员，已导入 {inventory.counts.get('imported', 0)} 位，"
+                    f"待补全 {len(inventory.actionable)} 位"
+                )
+                if inventory.actionable:
+                    status = "warn"
+
+        remaining = inventory.actionable
+        if remaining and status == "ok":
+            message += f"，剩余 {len(remaining)} 位无可用来源"
+        metrics = {
+            "actresses": inventory.total,
+            "imported": inventory.counts.get("imported", 0),
+            "actionable": len(remaining),
+            "missing": len(inventory.missing),
+            "repo_count": index.repo_count,
+            "emby_available": self._persons_loaded,
+            "uploaded_local": uploaded,
+            "imported_by_gfriends": report.imported if report else 0,
+            "image_delta": report.added if report else 0,
+        }
         return StageOutcome(name="avatars", status=status, message=message, metrics=metrics)
+
+    def _import_local_avatars(self, inventory: Inventory, index: GfriendsIndex) -> int:
+        """把 Avatar/ 与 image/ 中已有、但 Emby 缺头像的演员直接上传。"""
+        if self.emby is None:
+            return 0
+        uploaded = 0
+        for entry in inventory.entries:
+            if entry.status not in {"local", "cached"} or not entry.person_id:
+                continue
+            path = index.find_local_file(entry.name)
+            if path is None:
+                continue
+            try:
+                self.emby.upload_person_image(entry.person_id, path.read_bytes())
+                uploaded += 1
+                self.logger.info("直传头像：%s <- %s", entry.name, path)
+            except (EmbyError, OSError) as exc:
+                self.logger.warning("直传头像失败 %s：%s", entry.name, exc)
+        return uploaded
+
+    def _refresh_inventory(self, index: GfriendsIndex, *, persist: bool = True) -> Inventory:
+        inventory = build_inventory(
+            self.library.actresses,
+            self.persons if self._persons_loaded else None,
+            index,
+        )
+        if persist:
+            self.inventory = inventory
+        return inventory
 
 
 _STAGE_TITLES = {
@@ -264,7 +364,9 @@ _SCAN_LABELS = {
 }
 
 
-def run_pipeline(settings: Settings, logger: logging.Logger) -> PipelineResult:
+def run_pipeline(
+    settings: Settings, logger: logging.Logger, log_file: Path | None = None
+) -> PipelineResult:
     """按配置的阶段顺序执行流水线。"""
     settings.log_dir.mkdir(parents=True, exist_ok=True)
-    return Pipeline(settings, logger).run()
+    return Pipeline(settings, logger, log_file).run()

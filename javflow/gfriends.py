@@ -1,13 +1,21 @@
-"""Gfriends Inputer 集成：本地头像索引、调用与日志解析。"""
+"""Gfriends Inputer 集成：本地头像索引、调用与结果解析。"""
 
 from __future__ import annotations
 
 import json
+import logging
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
+
+from .config import Settings
+from .runner import RunResult, run_command
 
 _IMAGE_SUFFIX = re.compile(r"-\d+$")
+_IMPORTED_PATTERN = re.compile(r"本次导入/更新头像\s*(\d+)\s*枚")
+_PERSONS_PATTERN = re.compile(r"演职人员共\s*(\d+)\s*人，其中\s*(\d+)\s*人之前已有头像")
 
 
 @dataclass
@@ -20,8 +28,8 @@ class GfriendsIndex:
         self.avatar_dir = self.home / "Avatar"
         self.image_dir = self.home / "image"
         self.filetree_path = self.home / "Getter" / "Filetree.json"
-        self._local_names: set[str] | None = None
-        self._cached_names: set[str] | None = None
+        self._local_paths: dict[str, Path] | None = None
+        self._cached_paths: dict[str, Path] | None = None
         self._repo_names: set[str] | None = None
 
     # ------------------------------------------------------------ 本地
@@ -30,32 +38,51 @@ class GfriendsIndex:
     def has_repo_tree(self) -> bool:
         return self.filetree_path.is_file()
 
-    def _scan_jpgs(self, directory: Path) -> set[str]:
-        names: set[str] = set()
+    @staticmethod
+    def _scan_jpgs(directory: Path) -> dict[str, Path]:
+        paths: dict[str, Path] = {}
         if not directory.is_dir():
-            return names
-        for path in directory.rglob("*.jpg"):
-            if path.is_file():
-                names.add(_IMAGE_SUFFIX.sub("", path.stem))
-        return names
+            return paths
+        for path in sorted(directory.rglob("*.jpg")):
+            if not path.is_file():
+                continue
+            name = _IMAGE_SUFFIX.sub("", path.stem)
+            paths.setdefault(name, path)
+        return paths
+
+    def local_paths(self) -> dict[str, Path]:
+        """``Avatar/`` 中自定义头像的 名字 → 文件（Gfriends 会递归遍历该目录）。"""
+        if self._local_paths is None:
+            self._local_paths = self._scan_jpgs(self.avatar_dir)
+        return self._local_paths
+
+    def cached_paths(self) -> dict[str, Path]:
+        """``image/`` 中已下载头像的 名字 → 文件（多头像文件名形如 ``名字-1.jpg``）。"""
+        if self._cached_paths is None:
+            self._cached_paths = self._scan_jpgs(self.image_dir)
+        return self._cached_paths
 
     def local_names(self) -> set[str]:
-        """``Avatar/`` 中自定义头像的名字（Gfriends 会递归遍历该目录）。"""
-        if self._local_names is None:
-            self._local_names = self._scan_jpgs(self.avatar_dir)
-        return self._local_names
+        return set(self.local_paths())
 
     def cached_names(self) -> set[str]:
-        """``image/`` 中已下载头像的名字（多头像文件名形如 ``名字-1.jpg``）。"""
-        if self._cached_names is None:
-            self._cached_names = self._scan_jpgs(self.image_dir)
-        return self._cached_names
+        return set(self.cached_paths())
 
     def has_local_avatar(self, name: str) -> bool:
-        return name in self.local_names()
+        return name in self.local_paths()
 
     def has_cached(self, name: str) -> bool:
-        return name in self.cached_names()
+        return name in self.cached_paths()
+
+    def find_local_file(self, name: str) -> Path | None:
+        """优先返回 ``Avatar/`` 中的文件，其次 ``image/`` 缓存。"""
+        for paths in (self.local_paths(), self.cached_paths()):
+            if name in paths:
+                return paths[name]
+            stripped = self._strip_brackets(name)
+            if stripped and stripped in paths:
+                return paths[stripped]
+        return None
 
     # ------------------------------------------------------------ 仓库
 
@@ -95,3 +122,87 @@ class GfriendsIndex:
     @property
     def repo_count(self) -> int:
         return len(self.repo_names())
+
+
+# ---------------------------------------------------------------- 执行
+
+
+@dataclass
+class GfriendsReport:
+    """一次头像补全的结果。"""
+
+    executed: bool = False
+    skipped: str = ""
+    exit_code: int = 0
+    timed_out: bool = False
+    imported: int = 0
+    persons_total: int = 0
+    persons_with_image_before: int = 0
+    persons_with_image_after: int = 0
+    duration: float = 0.0
+
+    @property
+    def added(self) -> int:
+        return max(0, self.persons_with_image_after - self.persons_with_image_before)
+
+
+Runner = Callable[..., RunResult]
+
+
+def preflight(settings: Settings) -> str:
+    """检查无人值守运行的前置条件，返回空字符串表示可用。"""
+    home = settings.gfriends.home
+    config_path = home / "config.ini"
+    if not config_path.is_file():
+        return f"缺少 {config_path}"
+    missing = [name for name in ("opencv_face_detector_uint8.pb", "opencv_face_detector.pbtxt") if not (home / "Lib" / name).is_file()]
+    if missing:
+        return f"缺少 Lib 目录下的人脸检测模型：{', '.join(missing)}（缺失时上游会等待按键）"
+    return ""
+
+
+def parse_summary(output: str) -> dict[str, int]:
+    """从上游 stdout 解析“本次导入/更新头像 N 枚”等统计。"""
+    result: dict[str, int] = {}
+    imported = _IMPORTED_PATTERN.search(output)
+    if imported:
+        result["imported"] = int(imported.group(1))
+    persons = _PERSONS_PATTERN.search(output)
+    if persons:
+        result["persons"] = int(persons.group(1))
+        result["before_with_image"] = int(persons.group(2))
+    return result
+
+
+def run_inputer(settings: Settings, logger: logging.Logger, *, runner: Runner = run_command) -> GfriendsReport:
+    """以静默模式运行 Gfriends Inputer，并解析其输出统计。
+
+    上游的退出码几乎恒为 0，因此结果以 Emby 头像数量差与日志文本互相印证。
+    """
+    started = time.monotonic()
+    report = GfriendsReport()
+    reason = preflight(settings)
+    if reason:
+        report.skipped = reason
+        report.duration = time.monotonic() - started
+        return report
+
+    # 固定读取自身目录下的 config.ini，因此必须以该目录为 cwd；-q 抑制交互，
+    # --skip-update 跳过联网自更新，stdin 由 runner 接到 NUL。
+    result = runner(
+        [str(settings.gfriends.exe), "-q", "--skip-update"],
+        cwd=settings.gfriends.home,
+        timeout=settings.gfriends.timeout,
+        log=logger,
+    )
+    report.executed = True
+    report.exit_code = result.code
+    report.timed_out = result.timed_out
+    report.duration = time.monotonic() - started
+    summary = parse_summary(result.output)
+    report.imported = summary.get("imported", 0)
+    report.persons_total = summary.get("persons", 0)
+    logger.info(
+        "Gfriends 结束：退出码=%s，导入=%s，耗时=%.1fs", result.code, report.imported, report.duration
+    )
+    return report

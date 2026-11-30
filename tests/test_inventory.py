@@ -103,9 +103,10 @@ class InventoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             index = build_index(Path(tmp))
             inventory = build_inventory({"八掛うみ": 1, "无名演员": 1}, None, index)
-        # 有仓库来源的照常归类，完全无来源的标为未匹配
+        # 有仓库来源的照常归类，完全无来源的标为无来源（不误报“Emby 无此人”）
         self.assertEqual(inventory.counts["repo"], 1)
-        self.assertEqual(inventory.counts["unmatched"], 1)
+        self.assertEqual(inventory.counts["none"], 1)
+        self.assertEqual(inventory.counts["unmatched"], 0)
 
 
 if __name__ == "__main__":

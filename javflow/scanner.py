@@ -44,6 +44,8 @@ class LibraryStats:
     missing_nfo_dirs: int = 0
     missing_nfo_samples: list[Path] = field(default_factory=list)
     bad_nfo: int = 0
+    orphan_nfo_dirs: int = 0
+    orphan_nfo_samples: list[Path] = field(default_factory=list)
 
     @property
     def actress_count(self) -> int:
@@ -118,7 +120,11 @@ def parse_nfo_actresses(nfo_path: Path) -> list[str]:
 
 
 def scan_library(root: Path, *, sample_limit: int = 10) -> LibraryStats:
-    """统计媒体库的影片数、演员出现次数，以及有视频却缺 NFO 的目录。"""
+    """统计媒体库的影片数、演员出现次数，以及缺失/孤立 NFO 的目录。
+
+    只有“同时存在视频与 NFO”的目录才算一部影片；仅剩 NFO 的目录视为已删除影片的残留，
+    单独计数，且不参与演员统计（否则会把已删影片的演员算进名单）。
+    """
     stats = LibraryStats()
     video_suffixes = {".mp4", ".mkv", ".wmv", ".avi", ".mov", ".ts", ".m2ts", ".iso", ".rmvb", ".strm"}
 
@@ -132,6 +138,15 @@ def scan_library(root: Path, *, sample_limit: int = 10) -> LibraryStats:
             stats.missing_nfo_dirs += 1
             if len(stats.missing_nfo_samples) < sample_limit:
                 stats.missing_nfo_samples.append(directory)
+
+        if nfo_files and not has_video:
+            stats.orphan_nfo_dirs += 1
+            if len(stats.orphan_nfo_samples) < sample_limit:
+                stats.orphan_nfo_samples.append(directory)
+            continue
+
+        if not has_video:
+            continue
 
         for nfo_name in nfo_files:
             nfo_path = directory / nfo_name

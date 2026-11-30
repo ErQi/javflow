@@ -14,7 +14,7 @@ STATUS_LABELS = {
     "local": "本地待导入",
     "cached": "缓存待导入",
     "repo": "仓库可下载",
-    "unmatched": "Emby 未匹配",
+    "unmatched": "Emby 无此人",
     "none": "无来源",
 }
 
@@ -70,7 +70,11 @@ def build_inventory(
     persons: list[Person] | None,
     index: GfriendsIndex,
 ) -> Inventory:
-    """按“已导入 > 本地 > 缓存 > 仓库 > 未匹配 > 无来源”的顺序归类。"""
+    """按“已导入 > 未匹配 > 本地 > 缓存 > 仓库 > 无来源”的顺序归类。
+
+    Emby 中没有对应人员时无法上传头像，一律标为 ``unmatched``；
+    Emby 不可用（``persons is None``）时退化为纯本地来源判断。
+    """
     by_name = {person.name.strip(): person for person in persons or []}
     emby_available = persons is not None
     entries: list[ActressEntry] = []
@@ -79,14 +83,14 @@ def build_inventory(
         person = by_name.get(name.strip())
         if person is not None and person.has_image:
             status = "imported"
+        elif emby_available and person is None:
+            status = "unmatched"
         elif index.has_local_avatar(name):
             status = "local"
         elif index.has_cached(name):
             status = "cached"
         elif index.repo_has(name):
             status = "repo"
-        elif not emby_available or person is None:
-            status = "unmatched"
         else:
             status = "none"
         entries.append(

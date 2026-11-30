@@ -47,7 +47,13 @@ class EmbyClient:
     # ------------------------------------------------------------ HTTP
 
     def _request(
-        self, path: str, *, params: dict[str, str | int] | None = None, method: str = "GET"
+        self,
+        path: str,
+        *,
+        params: dict[str, str | int] | None = None,
+        method: str = "GET",
+        data: bytes | None = None,
+        content_type: str = "application/json",
     ) -> object:
         url = urllib.parse.urljoin(self.host, path.lstrip("/"))
         if params:
@@ -55,9 +61,11 @@ class EmbyClient:
         request = urllib.request.Request(
             url,
             method=method,
+            data=data,
             headers={
                 "X-Emby-Token": self.api_key,
                 "Accept": "application/json",
+                "Content-Type": content_type,
                 "User-Agent": "JavFlow",
             },
         )
@@ -139,6 +147,19 @@ class EmbyClient:
         return "timeout"
 
     # ------------------------------------------------------------ 人员
+
+    def upload_person_image(self, person_id: str, image: bytes) -> None:
+        """按 Gfriends 相同的接口上传演员头像（base64 JPEG 文本作为请求体）。"""
+        if not image:
+            raise EmbyError("头像文件为空")
+        import base64
+
+        self._request(
+            f"/Items/{person_id}/Images/Primary",
+            method="POST",
+            data=base64.b64encode(image),
+            content_type="image/jpeg",
+        )
 
     def persons(self, library_id: str | None = None) -> list[Person]:
         """分页拉取人员；按名称去重（同名保留第一次出现的）。"""

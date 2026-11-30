@@ -18,6 +18,7 @@ class StubEmbyClient:
     """替代真实 Emby 的假客户端，记录调用顺序。"""
 
     calls: list[str] = []
+    uploads: list[tuple[str, bytes]] = []
     persons_result: list[Person] = [
         Person(id="1", name="八掛うみ", has_image=True),
         Person(id="2", name="三上悠亜", has_image=False),
@@ -38,6 +39,10 @@ class StubEmbyClient:
         StubEmbyClient.calls.append("persons")
         return list(StubEmbyClient.persons_result)
 
+    def upload_person_image(self, person_id: str, image: bytes) -> None:
+        StubEmbyClient.calls.append("upload")
+        StubEmbyClient.uploads.append((person_id, image))
+
 
 class FilesStageTest(unittest.TestCase):
     def test_files_stage_reports_counts(self) -> None:
@@ -45,9 +50,9 @@ class FilesStageTest(unittest.TestCase):
             root = Path(tmp)
             settings = make_settings(root)
             write_video(settings.javsp.input_dir / "ABC-123.mp4")
-            write_nfo(
-                settings.javsp.library_dir / "演员" / "[ABC-100] 标题" / "movie.nfo", ["演员"]
-            )
+            film_dir = settings.javsp.library_dir / "演员" / "[ABC-100] 标题"
+            write_nfo(film_dir / "movie.nfo", ["演员"])
+            write_video(film_dir / "ABC-100.mp4")
 
             buffer = io.StringIO()
             with contextlib.redirect_stdout(buffer):
@@ -84,7 +89,9 @@ class AvatarsStageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             settings = make_settings(root, steps=("avatars",), dry_run=True)
-            write_nfo(settings.javsp.library_dir / "演员A" / "movie.nfo", ["八掛うみ"])
+            film_dir = settings.javsp.library_dir / "演员A"
+            write_nfo(film_dir / "movie.nfo", ["八掛うみ"])
+            write_video(film_dir / "ABC-001.mp4")
             (root / "Avatar").mkdir()
             (root / "image").mkdir()
             (root / "Getter").mkdir()
@@ -117,7 +124,9 @@ class AvatarsStageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             settings = make_settings(root, steps=("avatars",), dry_run=True)
-            write_nfo(settings.javsp.library_dir / "演员A" / "movie.nfo", ["演员A"])
+            film_dir = settings.javsp.library_dir / "演员A"
+            write_nfo(film_dir / "movie.nfo", ["演员A"])
+            write_video(film_dir / "ABC-001.mp4")
             StubEmbyClient.calls = []
             with mock.patch("javflow.pipeline.EmbyClient", FailingClient):
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -125,6 +134,30 @@ class AvatarsStageTest(unittest.TestCase):
 
         self.assertEqual(result.stages[0].status, "warn")
         self.assertEqual(result.stages[0].metrics["actresses"], 1)
+
+    def test_local_cached_avatar_uploaded(self) -> None:
+        from javflow.gfriends import GfriendsReport
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = make_settings(root, steps=("avatars",), dry_run=False)
+            film_dir = settings.javsp.library_dir / "演员A"
+            write_nfo(film_dir / "movie.nfo", ["演员A"])
+            write_video(film_dir / "ABC-001.mp4")
+            (root / "image").mkdir()
+            (root / "image" / "演员A.jpg").write_bytes(b"cached-jpeg")
+            StubEmbyClient.persons_result = [Person(id="7", name="演员A", has_image=False)]
+            StubEmbyClient.uploads = []
+            StubEmbyClient.calls = []
+            fake_report = GfriendsReport(executed=True, imported=0, duration=0.1)
+            with mock.patch("javflow.pipeline.EmbyClient", StubEmbyClient), mock.patch(
+                "javflow.pipeline.run_inputer", return_value=fake_report
+            ):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result = run_pipeline(settings, quiet_logger("pipeline-avatars-upload"))
+
+        self.assertEqual(result.stages[0].metrics["uploaded_local"], 1)
+        self.assertEqual(StubEmbyClient.uploads, [("7", b"cached-jpeg")])
 
 
 class RefreshStageTest(unittest.TestCase):

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import Settings
+from .emby import EmbyClient, Library, Person
 from .javsp import ScrapeReport, scrape
 from .scanner import FAILED_DIRNAME, InputScan, LibraryStats, human_size, scan_input, scan_library
 
@@ -53,10 +54,14 @@ class Pipeline:
         self.input_scan: InputScan = InputScan()
         self.library: LibraryStats = LibraryStats()
         self.scrape: ScrapeReport | None = None
+        self.emby: EmbyClient | None = None
+        self.emby_library: Library | None = None
+        self.persons: list[Person] = []
         self.run_dir: Path = settings.log_dir / time.strftime("javflow-%Y%m%d-%H%M%S")
         self._handlers = {
             "files": self._stage_files,
             "scrape": self._stage_scrape,
+            "refresh": self._stage_refresh,
         }
 
     # ------------------------------------------------------------ 入口
@@ -145,12 +150,46 @@ class Pipeline:
         message = f"完成 {report.processed} 个，失败 {len(report.failed)} 个"
         return StageOutcome(name="scrape", status=status, message=message, metrics=metrics)
 
+    def _stage_refresh(self) -> StageOutcome:
+        emby = self.settings.emby
+        client = EmbyClient(emby.host, emby.api_key)
+        library = client.find_library(self.settings.javsp.library_dir)
+        self.emby = client
+        self.emby_library = library
+        print(f"  媒体库：{library.name}（{library.id}）")
+
+        scan_result = "dry-run"
+        if not self.settings.dry_run:
+            scan_result = client.wait_refresh(timeout=emby.refresh_timeout, grace=emby.refresh_grace)
+        people = client.persons(library.id)
+        self.persons = people
+        with_image = sum(1 for person in people if person.has_image)
+        print(f"  演职人员：{len(people)} 人，其中 {with_image} 人有头像")
+        print(f"  扫描任务：{_SCAN_LABELS.get(scan_result, scan_result)}")
+
+        metrics = {
+            "library_id": library.id,
+            "persons": len(people),
+            "persons_with_image": with_image,
+            "scan": scan_result,
+        }
+        status = "warn" if scan_result == "timeout" else "ok"
+        message = f"{len(people)} 人（{with_image} 人有头像）"
+        return StageOutcome(name="refresh", status=status, message=message, metrics=metrics)
+
 
 _STAGE_TITLES = {
     "files": "本地文件盘点",
     "scrape": "刮削整理（JavSP）",
     "refresh": "刷新媒体库（Emby）",
     "avatars": "头像盘点与补全（Gfriends）",
+}
+
+_SCAN_LABELS = {
+    "completed": "已完成新一轮扫描",
+    "idle": "未触发新扫描（媒体库可能已是最新）",
+    "dry-run": "dry-run：跳过刷新",
+    "timeout": "等待超时（继续执行）",
 }
 
 

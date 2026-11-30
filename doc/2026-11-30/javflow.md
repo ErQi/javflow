@@ -138,16 +138,19 @@ Avatar/ image/ Filetree ──┴── 盘点 ──> 状态分类 ──Gfrien
 
 ### 6.5 头像状态归类
 
-演员来源：库内 `movie.nfo` 的 `<actor><name>`（本地文件优先）。对每位演员：
+演员来源：库内 `movie.nfo` 的 `<actor><name>`（本地文件优先）；只有“同时存在视频与 NFO”的目录
+才算影片，仅剩 NFO 的目录（影片已删除）不参与演员统计。
 
-| 状态 | 判据 |
-| --- | --- |
-| `imported` | Emby 人员 `ImageTags` 非空 |
-| `local` | 无头像，`Avatar/<姓名>.jpg` 存在 |
-| `cached` | 无头像、无本地文件，`image/<姓名>.jpg` 或 `<姓名>-N.jpg` 存在 |
-| `repo` | 无头像，`Filetree.json` 有同名条目（`AI-Fix-` 前缀归一） |
-| `unmatched` | Emby 中找不到该人员（多为尚未刷新） |
-| `none` | 以上都没有 |
+对每位演员按以下顺序归类：
+
+| 顺序 | 状态 | 判据 |
+| --- | --- | --- |
+| 1 | `imported` | Emby 人员存在且 `ImageTags` 非空 |
+| 2 | `unmatched` | Emby 中找不到该人员（影片可能尚未入库，无法上传头像） |
+| 3 | `local` | 无头像，`Avatar/<姓名>.jpg` 存在 |
+| 4 | `cached` | 无头像、无本地文件，`image/<姓名>.jpg` 或 `<姓名>-N.jpg` 存在 |
+| 5 | `repo` | 无头像，`Filetree.json` 有同名条目（`AI-Fix-` 前缀归一） |
+| 6 | `none` | 以上都没有 |
 
 ### 6.6 Gfriends 调用
 - `cwd = Gfriends 目录`，`argv = [-q, --skip-update]`（两者均已在上游 `--help` 与源码确认），`stdin = DEVNULL`，超时可配（默认 1800 s，超时 `taskkill /T /F` 杀进程树）。

@@ -235,6 +235,10 @@ class Pipeline:
         self._persons_loaded = True
 
     def _stage_avatars(self) -> StageOutcome:
+        # 本轮整理过影片时重新盘点媒体库，保证新入库的演员参与头像盘点
+        if self.scrape is not None and self.scrape.processed > 0:
+            self.library = scan_library(self.settings.javsp.library_dir)
+            self._library_scanned = True
         self._ensure_library()
         self._ensure_persons()
         index = GfriendsIndex(self.settings.gfriends.home)

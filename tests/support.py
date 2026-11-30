@@ -57,7 +57,6 @@ def make_settings(
     emby = EmbySettings(
         host="http://127.0.0.1:8096/",
         api_key="k",
-        library_name="",
         refresh_timeout=5,
         refresh_grace=1,
     )

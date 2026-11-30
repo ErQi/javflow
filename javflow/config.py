@@ -61,7 +61,6 @@ class EmbySettings:
 
     host: str
     api_key: str
-    library_name: str
     refresh_timeout: int
     refresh_grace: int
 
@@ -414,10 +413,8 @@ def load_settings(
     if not gfriends_exe.is_file():
         raise ConfigError(f"Gfriends Inputer 可执行文件不存在：{gfriends_exe}")
     gfriends_home = gfriends_exe.parent
-    gfriends_config = gfriends_table.get("config")
-    gfriends_config_path = (
-        _resolve(config_base, gfriends_config) if gfriends_config else gfriends_home / "config.ini"
-    )
+    # 上游固定读取运行目录下的 config.ini，因此不提供路径覆盖，避免“读到 A、运行读 B”
+    gfriends_config_path = gfriends_home / "config.ini"
     if not gfriends_config_path.is_file():
         raise ConfigError(
             f"Gfriends Inputer 配置文件不存在：{gfriends_config_path}\n"
@@ -439,7 +436,6 @@ def load_settings(
     emby = EmbySettings(
         host=host,
         api_key=api_key,
-        library_name=str(emby_table.get("library_name") or ""),
         refresh_timeout=int(emby_table.get("refresh_timeout", 300)),
         refresh_grace=int(emby_table.get("refresh_grace", 30)),
     )

@@ -27,8 +27,6 @@
 # 默认从 Gfriends 的 config.ini 读取；如需覆盖：
 # host = "http://localhost:8096/"
 # api_key = ""
-# 媒体库名称（仅用于日志展示；实际按 library_dir 匹配）
-# library_name = "小电影"
 # 等待媒体库扫描完成的超时与宽限（秒）
 # refresh_timeout = 300
 # refresh_grace = 30

@@ -135,6 +135,28 @@ class AvatarsStageTest(unittest.TestCase):
         self.assertEqual(result.stages[0].status, "warn")
         self.assertEqual(result.stages[0].metrics["actresses"], 1)
 
+    def test_emby_persons_failure_degrades_to_warn(self) -> None:
+        from javflow.emby import EmbyError
+
+        class FailingPersons(StubEmbyClient):
+            def persons(self, library_id: str | None = None) -> list[Person]:
+                raise EmbyError("/Persons 返回 500")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = make_settings(root, steps=("avatars",), dry_run=True)
+            film_dir = settings.javsp.library_dir / "演员A"
+            write_nfo(film_dir / "movie.nfo", ["演员A"])
+            write_video(film_dir / "ABC-001.mp4")
+            StubEmbyClient.calls = []
+            with mock.patch("javflow.pipeline.EmbyClient", FailingPersons):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result = run_pipeline(settings, quiet_logger("pipeline-persons-fail"))
+
+        self.assertEqual(result.exit_code, 0)
+        self.assertEqual(result.stages[0].status, "warn")
+        self.assertFalse(result.stages[0].metrics["emby_available"])
+
     def test_local_cached_avatar_uploaded(self) -> None:
         from javflow.gfriends import GfriendsReport
 

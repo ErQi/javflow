@@ -99,14 +99,14 @@ class LoadSettingsTest(unittest.TestCase):
                 "[paths]\n"
                 'input_dir = "../另一个待处理"\n'
                 "[emby]\n"
-                'library_name = "测试库"\n'
+                'host = "http://127.0.0.1:9999/"\n'
                 "[pipeline]\n"
                 'steps = ["files", "avatars"]\n',
                 encoding="utf-8",
             )
             settings = load_settings(base_dir=project)
             self.assertEqual(settings.javsp.input_dir, other_input)
-            self.assertEqual(settings.emby.library_name, "测试库")
+            self.assertEqual(settings.emby.host, "http://127.0.0.1:9999/")
             self.assertEqual(settings.steps, ("files", "avatars"))
 
     def test_missing_javsp_raises(self) -> None:
@@ -123,10 +123,10 @@ class LoadSettingsTest(unittest.TestCase):
             distribution = project / "dist"
             distribution.mkdir()
             (project / "config.toml").write_text(
-                '[emby]\nlibrary_name = "父级配置"\n', encoding="utf-8"
+                '[emby]\nhost = "http://127.0.0.1:8888/"\n', encoding="utf-8"
             )
             settings = load_settings(base_dir=distribution)
-            self.assertEqual(settings.emby.library_name, "父级配置")
+            self.assertEqual(settings.emby.host, "http://127.0.0.1:8888/")
 
     def test_unknown_step_raises(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -192,6 +192,22 @@ class ScrapeTest(unittest.TestCase):
             self.assertEqual(moved, 1)
             self.assertTrue((settings.javsp.input_dir / "子目录" / "ABP-001.mp4").exists())
 
+    def test_dry_run_does_not_recover_staged_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = make_settings(root, steps=("scrape",), dry_run=True)
+            staged = settings.javsp.input_dir / STAGE_DIRNAME / "ABP-001.mp4"
+            write_video(staged)
+            write_video(settings.javsp.input_dir / "ABP-002.mp4")
+            runner, calls = make_runner(settings.javsp.library_dir, [None])
+
+            report = scrape(settings, quiet_logger("scrape-dry-stage"), root / "run", runner=runner)
+
+            self.assertTrue(staged.exists())
+            self.assertFalse((settings.javsp.input_dir / "ABP-001.mp4").exists())
+            self.assertIn("未恢复", report.skipped)
+            self.assertEqual(calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

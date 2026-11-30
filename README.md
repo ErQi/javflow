@@ -26,11 +26,14 @@
 
 ```
 G:\电影\
-├─ JavSP-1.8.2-windows-x64\      # JavSP.exe + config.yml
-├─ Gfriends-Inputer-Windows-v3.04\  # "Gfriends Inputer.exe" + config.ini
-└─ jav\                          # 本项目
-   └─ javflow.exe
+├─ JavSP-1.8.2-windows-x64\              # JavSP.exe + config.yml
+├─ Gfriends-Inputer-Windows-v3.04\       # "Gfriends Inputer.exe" + config.ini
+└─ jav\                                  # 本项目
+   ├─ dist\javflow.exe                   # 打包产物（也可双击根目录的 启动.bat）
+   └─ …
 ```
+
+设计与实现细节见 [doc/2026-11-30/javflow.md](doc/2026-11-30/javflow.md)。
 
 - Emby 4.x（已在 4.10.2 验证），`config.ini` 中填好 `Host_Url` 与 `Host_API`
 

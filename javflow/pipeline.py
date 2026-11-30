@@ -223,6 +223,7 @@ class Pipeline:
         try:
             client = self.emby or EmbyClient(self.settings.emby.host, self.settings.emby.api_key)
             library = self.emby_library or client.find_library(self.settings.javsp.library_dir)
+            people = client.persons(library.id)
         except EmbyError as exc:
             print(f"  ! 无法连接 Emby，仅使用本地头像来源：{exc}")
             self.logger.warning("无法连接 Emby，仅使用本地头像来源：%s", exc)
@@ -230,7 +231,7 @@ class Pipeline:
             return
         self.emby = client
         self.emby_library = library
-        self.persons = client.persons(library.id)
+        self.persons = people
         self._persons_loaded = True
 
     def _stage_avatars(self) -> StageOutcome:

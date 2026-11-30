@@ -68,11 +68,15 @@ def _move(source: Path, destination: Path) -> Path:
 
 
 def recover_stage(input_dir: Path, logger: logging.Logger) -> int:
-    """把上次崩溃留在隔离目录里的文件移回待处理目录。"""
+    """把上次崩溃留在隔离目录里的文件移回待处理目录。
+
+    只要有文件无法移回就抛错并保留目录，避免 ``rmtree`` 把未恢复的文件删掉。
+    """
     stage_dir = input_dir / STAGE_DIRNAME
     if not stage_dir.is_dir():
         return 0
     moved = 0
+    failed = 0
     for path in sorted(stage_dir.rglob("*")):
         if not path.is_file():
             continue
@@ -81,7 +85,12 @@ def recover_stage(input_dir: Path, logger: logging.Logger) -> int:
             _move(path, input_dir / relative)
             moved += 1
         except OSError as exc:
-            logger.warning("无法恢复隔离文件 %s：%s", path, exc)
+            failed += 1
+            logger.error("无法恢复隔离文件 %s：%s", path, exc)
+    if failed:
+        raise RuntimeError(
+            f"隔离目录 {stage_dir} 中有 {failed} 个文件无法移回，已保留该目录，请手动处理"
+        )
     shutil.rmtree(stage_dir, ignore_errors=True)
     if moved:
         logger.info("已从隔离目录恢复 %s 个文件", moved)
@@ -157,16 +166,29 @@ def scrape(
         report.skipped = f"待处理目录不存在：{javsp.input_dir}"
         return report
 
-    recover_stage(javsp.input_dir, logger)
+    recover_note = ""
+    if settings.dry_run:
+        stage_dir = javsp.input_dir / STAGE_DIRNAME
+        if stage_dir.is_dir():
+            pending = sum(1 for path in stage_dir.rglob("*") if path.is_file())
+            if pending:
+                recover_note = f"隔离目录中还有 {pending} 个文件未恢复（dry-run 不移动）"
+    else:
+        recover_stage(javsp.input_dir, logger)
+
     before = _scan(settings)
     report.pending = len(before.files)
     if not before.files:
         report.skipped = "待处理目录没有可整理的影片"
+        if recover_note:
+            report.skipped += f"；{recover_note}"
         report.duration = time.monotonic() - started
         return report
 
     if settings.dry_run:
         report.skipped = "dry-run：跳过 JavSP 执行"
+        if recover_note:
+            report.skipped += f"；{recover_note}"
         report.duration = time.monotonic() - started
         return report
 

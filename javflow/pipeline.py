@@ -14,7 +14,9 @@ from pathlib import Path
 
 from . import __version__
 from .config import Settings
-from .emby import EmbyClient, Library, Person
+from .emby import EmbyClient, EmbyError, Library, Person
+from .gfriends import GfriendsIndex
+from .inventory import Inventory, build_inventory
 from .javsp import ScrapeReport, scrape
 from .scanner import FAILED_DIRNAME, InputScan, LibraryStats, human_size, scan_input, scan_library
 
@@ -57,11 +59,15 @@ class Pipeline:
         self.emby: EmbyClient | None = None
         self.emby_library: Library | None = None
         self.persons: list[Person] = []
+        self.inventory: Inventory | None = None
+        self._library_scanned = False
+        self._persons_loaded = False
         self.run_dir: Path = settings.log_dir / time.strftime("javflow-%Y%m%d-%H%M%S")
         self._handlers = {
             "files": self._stage_files,
             "scrape": self._stage_scrape,
             "refresh": self._stage_refresh,
+            "avatars": self._stage_avatars,
         }
 
     # ------------------------------------------------------------ 入口
@@ -101,6 +107,7 @@ class Pipeline:
             skip_nfo_dir=javsp.skip_nfo_dir,
         )
         self.library = scan_library(javsp.library_dir)
+        self._library_scanned = True
         scan = self.input_scan
         lib = self.library
         print(f"  待整理影片：{len(scan.files)} 个（{human_size(scan.total_size)}）")
@@ -163,6 +170,7 @@ class Pipeline:
             scan_result = client.wait_refresh(timeout=emby.refresh_timeout, grace=emby.refresh_grace)
         people = client.persons(library.id)
         self.persons = people
+        self._persons_loaded = True
         with_image = sum(1 for person in people if person.has_image)
         print(f"  演职人员：{len(people)} 人，其中 {with_image} 人有头像")
         print(f"  扫描任务：{_SCAN_LABELS.get(scan_result, scan_result)}")
@@ -176,6 +184,69 @@ class Pipeline:
         status = "warn" if scan_result == "timeout" else "ok"
         message = f"{len(people)} 人（{with_image} 人有头像）"
         return StageOutcome(name="refresh", status=status, message=message, metrics=metrics)
+
+    # ------------------------------------------------------------ 头像
+
+    def _ensure_library(self) -> None:
+        if not self._library_scanned:
+            self.library = scan_library(self.settings.javsp.library_dir)
+            self._library_scanned = True
+
+    def _ensure_persons(self) -> None:
+        """未跑 refresh 阶段时，按需只读拉取人员；失败则退化为纯本地盘点。"""
+        if self._persons_loaded:
+            return
+        try:
+            client = self.emby or EmbyClient(self.settings.emby.host, self.settings.emby.api_key)
+            library = self.emby_library or client.find_library(self.settings.javsp.library_dir)
+        except EmbyError as exc:
+            print(f"  ! 无法连接 Emby，仅使用本地头像来源：{exc}")
+            self.logger.warning("无法连接 Emby，仅使用本地头像来源：%s", exc)
+            self._persons_loaded = False
+            return
+        self.emby = client
+        self.emby_library = library
+        self.persons = client.persons(library.id)
+        self._persons_loaded = True
+
+    def _stage_avatars(self) -> StageOutcome:
+        self._ensure_library()
+        self._ensure_persons()
+        index = GfriendsIndex(self.settings.gfriends.home)
+        inventory = build_inventory(
+            self.library.actresses,
+            self.persons if self._persons_loaded else None,
+            index,
+        )
+        self.inventory = inventory
+
+        print(f"  演员：{inventory.total} 位；状态：{inventory.summary()}")
+        if not index.has_repo_tree:
+            print(f"  ! 未找到仓库索引 {index.filetree_path}，请先运行一次 Gfriends Inputer")
+        else:
+            print(f"  仓库索引：{index.repo_count} 条")
+        actionable = inventory.actionable
+        if actionable:
+            sample = "、".join(f"{item.name}（{item.label}）" for item in actionable[:8])
+            print(f"  待补全：{len(actionable)} 位，例如 {sample}")
+        missing = inventory.missing
+        if missing:
+            print(f"  无头像来源：{len(missing)} 位（本地与仓库都没有）")
+
+        metrics = {
+            "actresses": inventory.total,
+            "imported": inventory.counts.get("imported", 0),
+            "actionable": len(actionable),
+            "missing": len(missing),
+            "repo_count": index.repo_count,
+            "emby_available": self._persons_loaded,
+        }
+        status = "ok"
+        message = f"{inventory.total} 位演员，待补全 {len(actionable)} 位"
+        if not self._persons_loaded:
+            status = "warn"
+            message += "（Emby 不可用，仅本地盘点）"
+        return StageOutcome(name="avatars", status=status, message=message, metrics=metrics)
 
 
 _STAGE_TITLES = {

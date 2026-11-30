@@ -71,6 +71,62 @@ class FilesStageTest(unittest.TestCase):
         self.assertEqual(result.stages[0].status, "skip")
 
 
+class AvatarsStageTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._original = list(StubEmbyClient.persons_result)
+
+    def tearDown(self) -> None:
+        StubEmbyClient.persons_result = self._original
+
+    def test_inventory_uses_local_sources(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = make_settings(root, steps=("avatars",), dry_run=True)
+            write_nfo(settings.javsp.library_dir / "演员A" / "movie.nfo", ["八掛うみ"])
+            (root / "Avatar").mkdir()
+            (root / "image").mkdir()
+            (root / "Getter").mkdir()
+            (root / "Getter" / "Filetree.json").write_text(
+                json.dumps({"Content": {"g": {"八掛うみ.jpg": "x.jpg?t=1"}}}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            StubEmbyClient.persons_result = [
+                Person(id="1", name="八掛うみ", has_image=False)
+            ]
+            StubEmbyClient.calls = []
+            with mock.patch("javflow.pipeline.EmbyClient", StubEmbyClient):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result = run_pipeline(settings, quiet_logger("pipeline-avatars"))
+
+        self.assertEqual(result.exit_code, 0)
+        metrics = result.stages[0].metrics
+        self.assertEqual(metrics["actresses"], 1)
+        self.assertEqual(metrics["actionable"], 1)
+        self.assertEqual(metrics["repo_count"], 1)
+        self.assertEqual(metrics["imported"], 0)
+
+    def test_emby_unavailable_degrades_to_local(self) -> None:
+        from javflow.emby import EmbyError
+
+        class FailingClient(StubEmbyClient):
+            def find_library(self, target: Path) -> Library:
+                raise EmbyError("连不上")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = make_settings(root, steps=("avatars",), dry_run=True)
+            write_nfo(settings.javsp.library_dir / "演员A" / "movie.nfo", ["演员A"])
+            StubEmbyClient.calls = []
+            with mock.patch("javflow.pipeline.EmbyClient", FailingClient):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result = run_pipeline(settings, quiet_logger("pipeline-avatars-offline"))
+
+        self.assertEqual(result.stages[0].status, "warn")
+        self.assertEqual(result.stages[0].metrics["actresses"], 1)
+
+
 class RefreshStageTest(unittest.TestCase):
     def setUp(self) -> None:
         StubEmbyClient.calls = []

@@ -1,0 +1,39 @@
+# JavFlow 可选配置示例
+#
+# 不填也能用：默认会在项目目录（打包后为 exe 所在目录）及其上两级目录里
+# 自动查找 JavSP-*\\JavSP.exe 与 Gfriends-Inputer-*\\Gfriends Inputer.exe，
+# 并从两者各自的配置文件中读取待处理目录、媒体库目录与 Emby 连接信息。
+#
+# 需要覆盖时，把本文件复制为 config.toml 并取消对应注释。
+# 相对路径以本文件所在目录为基准。
+
+[paths]
+# 待处理影片目录（默认取 JavSP config.yml 的 scanner.input_directory）
+# input_dir = "G:\\电影\\待处理"
+# 媒体库根目录（默认由 JavSP 的 output_folder_pattern 推导）
+# library_dir = "G:\\电影\\小电影"
+
+[javsp]
+# exe = "..\\JavSP-1.8.2-windows-x64\\JavSP.exe"
+# config = "..\\JavSP-1.8.2-windows-x64\\config.yml"
+# 单次刮削的整体超时（秒），超时会终止整个进程树
+# timeout = 3600
+
+[gfriends]
+# exe = "..\\Gfriends-Inputer-Windows-v3.04\\Gfriends Inputer.exe"
+# timeout = 1800
+
+[emby]
+# 默认从 Gfriends 的 config.ini 读取；如需覆盖：
+# host = "http://localhost:8096/"
+# api_key = ""
+# 媒体库名称（仅用于日志展示；实际按 library_dir 匹配）
+# library_name = "小电影"
+# 等待媒体库扫描完成的超时与宽限（秒）
+# refresh_timeout = 300
+# refresh_grace = 30
+
+[pipeline]
+# 默认全流程；只跑部分阶段时改成子集
+# steps = ["files", "scrape", "refresh", "avatars"]
+# log_dir = "logs"

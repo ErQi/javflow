@@ -208,19 +208,29 @@ def parse_byte_size(text: str) -> int:
 
 
 def patch_yaml_scalar(text: str, key: str, value: str) -> str:
-    """替换 YAML 中某个标量键的值，保留缩进与其余内容。"""
-    pattern = re.compile(rf"^(?P<indent>[ \t]*){re.escape(key)}:[^\r\n]*$", re.MULTILINE)
+    """替换 YAML 中某个标量键的值，保留缩进、冒号后的空格与其余内容。"""
+    pattern = re.compile(
+        rf"^(?P<prefix>[ \t]*{re.escape(key)}:)(?P<sep>[ \t]*)[^\r\n]*$", re.MULTILINE
+    )
     if not pattern.search(text):
         raise ConfigError(f"JavSP 配置缺少键，无法改写：{key}")
-    return pattern.sub(lambda m: f"{m.group('indent')}{key}: {value}", text, count=1)
+    return pattern.sub(
+        lambda m: f"{m.group('prefix')}{m.group('sep') or ' '}{value}", text, count=1
+    )
 
 
 def patch_yaml_list(text: str, key: str, values: list[str]) -> str:
-    """替换 YAML 中某个单行列表键的全部元素。"""
-    pattern = re.compile(rf"^(?P<indent>[ \t]*){re.escape(key)}:[ \t]*\[[^\r\n]*\]\s*$", re.MULTILINE)
+    """替换 YAML 中某个单行列表键的全部元素，保留缩进与冒号后的空格。"""
+    pattern = re.compile(
+        rf"^(?P<prefix>[ \t]*{re.escape(key)}:)(?P<sep>[ \t]*)\[[^\r\n]*\][ \t]*$", re.MULTILINE
+    )
     if not pattern.search(text):
         raise ConfigError(f"JavSP 配置缺少列表键，无法改写：{key}")
-    return pattern.sub(lambda m: f"{m.group('indent')}{key}: {_dump_yaml_list(values)}", text, count=1)
+    return pattern.sub(
+        lambda m: f"{m.group('prefix')}{m.group('sep') or ' '}{_dump_yaml_list(values)}",
+        text,
+        count=1,
+    )
 
 
 def library_dir_from_pattern(pattern: str) -> Path:
@@ -233,6 +243,30 @@ def library_dir_from_pattern(pattern: str) -> Path:
     if not prefix:
         raise ConfigError(f"无法从命名规则推导媒体库目录：{pattern}")
     return Path(prefix)
+
+
+def render_javsp_config(
+    raw_config: str, *, input_dir: Path, extra_ignored: tuple[str, ...] = ()
+) -> str:
+    """生成无人值守的 JavSP 配置文本（不修改用户的 config.yml）。
+
+    改写项：待处理目录、关闭人工核对番号、关闭交互、关闭更新检查与自动更新，
+    并把 javflow 的隔离目录加入忽略规则，避免下一轮重复扫描。
+    """
+    text = patch_yaml_scalar(raw_config, "input_directory", str(input_dir))
+    # 1.8.3 打包版把 `manual: no` 当作真值，必须写 false 才会关闭人工核对
+    text = patch_yaml_scalar(text, "manual", "false")
+    text = patch_yaml_scalar(text, "interactive", "false")
+    text = patch_yaml_scalar(text, "check_update", "false")
+    text = patch_yaml_scalar(text, "auto_update", "false")
+
+    patterns = _yaml_list(text, "ignored_folder_name_pattern")
+    merged = list(patterns)
+    for name in extra_ignored:
+        pattern = f"^{re.escape(name)}$"
+        if pattern not in merged:
+            merged.append(pattern)
+    return patch_yaml_list(text, "ignored_folder_name_pattern", merged)
 
 
 # ---------------------------------------------------------------- 配置组装

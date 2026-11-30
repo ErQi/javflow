@@ -14,7 +14,8 @@ from pathlib import Path
 
 from . import __version__
 from .config import Settings
-from .scanner import LibraryStats, InputScan, human_size, scan_input, scan_library
+from .javsp import ScrapeReport, scrape
+from .scanner import FAILED_DIRNAME, InputScan, LibraryStats, human_size, scan_input, scan_library
 
 
 @dataclass
@@ -51,9 +52,11 @@ class Pipeline:
         self.logger = logger
         self.input_scan: InputScan = InputScan()
         self.library: LibraryStats = LibraryStats()
+        self.scrape: ScrapeReport | None = None
         self.run_dir: Path = settings.log_dir / time.strftime("javflow-%Y%m%d-%H%M%S")
         self._handlers = {
             "files": self._stage_files,
+            "scrape": self._stage_scrape,
         }
 
     # ------------------------------------------------------------ 入口
@@ -76,7 +79,8 @@ class Pipeline:
                     outcome = StageOutcome(name=name, status="fail", message=str(exc))
             outcome.duration = time.monotonic() - started
             result.stages.append(outcome)
-            print(f"  {'√' if outcome.status == 'ok' else '×'} {outcome.message}（{outcome.duration:.1f}s）")
+            mark = {"ok": "√", "warn": "!", "skip": "-", "fail": "×"}.get(outcome.status, "?")
+            print(f"  {mark} {outcome.message}（{outcome.duration:.1f}s）")
         result.exit_code = 1 if result.failed else 0
         return result
 
@@ -115,6 +119,31 @@ class Pipeline:
             message=f"待整理 {len(scan.files)} 个，媒体库 {lib.films} 部 / {lib.actress_count} 位演员",
             metrics=metrics,
         )
+
+    def _stage_scrape(self) -> StageOutcome:
+        report = scrape(self.settings, self.logger, self.run_dir)
+        self.scrape = report
+        metrics = {
+            "pending": report.pending,
+            "processed": report.processed,
+            "failed": len(report.failed),
+            "quarantined": report.quarantined,
+            "skipped": report.skipped,
+        }
+        if report.skipped:
+            print(f"  {report.skipped}")
+            return StageOutcome(name="scrape", status="skip", message=report.skipped, metrics=metrics)
+
+        print(f"  整理完成：{report.processed} 个")
+        if report.failed:
+            print(f"  整理失败：{len(report.failed)} 个（已移入 {FAILED_DIRNAME}）")
+            for item in report.failed[:5]:
+                print(f"    - {item.path.name}：{item.reason}")
+            if len(report.failed) > 5:
+                print(f"    …… 其余 {len(report.failed) - 5} 个见日志")
+        status = "ok" if not report.failed else ("fail" if report.processed == 0 else "warn")
+        message = f"完成 {report.processed} 个，失败 {len(report.failed)} 个"
+        return StageOutcome(name="scrape", status=status, message=message, metrics=metrics)
 
 
 _STAGE_TITLES = {

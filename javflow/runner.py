@@ -26,13 +26,18 @@ class RunResult:
 
 
 def decode_bytes(data: bytes) -> str:
-    """按 UTF-8 → GBK → 替换解码，兼容上游控制台编码。"""
-    for encoding in ("utf-8", "gbk", "cp936"):
-        try:
-            return data.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return data.decode("utf-8", errors="replace")
+    """按 UTF-8 → GBK 逐行解码，兼容上游把 stdout(UTF-8) 与 tqdm(stderr, GBK) 混在一起。"""
+    lines: list[str] = []
+    for raw_line in data.split(b"\n"):
+        for encoding in ("utf-8", "gbk", "cp936"):
+            try:
+                lines.append(raw_line.decode(encoding))
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            lines.append(raw_line.decode("utf-8", errors="replace"))
+    return "\n".join(lines)
 
 
 def _clean(text: str) -> str:

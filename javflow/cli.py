@@ -94,9 +94,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .pipeline import run_pipeline  # 延迟导入，避免 --version 等场景加载无关模块
 
-    result = run_pipeline(settings, logger)
-    print(f"\n{'√ 全部完成' if result.exit_code == 0 else '× 存在失败阶段，详见日志'}")
-    print(f"  日志：{log_file}")
+    result = run_pipeline(settings, logger, log_file)
     return result.exit_code
 
 

@@ -1,0 +1,131 @@
+"""流水线编排：按阶段推进并在末尾汇总。
+
+阶段顺序固定为 files → scrape → refresh → avatars；``--steps`` 可只跑子集。
+每个阶段返回 :class:`StageOutcome`，异常在阶段内被捕获并标记为失败，不阻断后续阶段
+（例如刮削全部失败时仍应刷新媒体库并补全已有演员的头像）。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import __version__
+from .config import Settings
+from .scanner import LibraryStats, InputScan, human_size, scan_input, scan_library
+
+
+@dataclass
+class StageOutcome:
+    """单个阶段的执行结果。"""
+
+    name: str
+    status: str
+    message: str = ""
+    metrics: dict = field(default_factory=dict)
+    duration: float = 0.0
+
+
+@dataclass
+class PipelineResult:
+    """整条流水线的结果。"""
+
+    stages: list[StageOutcome] = field(default_factory=list)
+    exit_code: int = 0
+
+    @property
+    def failed(self) -> list[StageOutcome]:
+        return [stage for stage in self.stages if stage.status == "fail"]
+
+    def metrics(self) -> dict:
+        return {stage.name: stage.metrics for stage in self.stages}
+
+
+class Pipeline:
+    """持有一次运行的上下文与阶段实现。"""
+
+    def __init__(self, settings: Settings, logger: logging.Logger) -> None:
+        self.settings = settings
+        self.logger = logger
+        self.input_scan: InputScan = InputScan()
+        self.library: LibraryStats = LibraryStats()
+        self.run_dir: Path = settings.log_dir / time.strftime("javflow-%Y%m%d-%H%M%S")
+        self._handlers = {
+            "files": self._stage_files,
+        }
+
+    # ------------------------------------------------------------ 入口
+
+    def run(self) -> PipelineResult:
+        result = PipelineResult()
+        print(f"JavFlow {__version__} 开始执行（{'dry-run' if self.settings.dry_run else '正式运行'}）")
+        total = len(self.settings.steps)
+        for index, name in enumerate(self.settings.steps, start=1):
+            print(f"\n▶ [{index}/{total}] {_STAGE_TITLES[name]}")
+            started = time.monotonic()
+            handler = self._handlers.get(name)
+            if handler is None:
+                outcome = StageOutcome(name=name, status="skip", message="阶段尚未实现")
+            else:
+                try:
+                    outcome = handler()
+                except Exception as exc:  # noqa: BLE001 - 单阶段失败不阻断整条流水线
+                    self.logger.exception("阶段 %s 失败", name)
+                    outcome = StageOutcome(name=name, status="fail", message=str(exc))
+            outcome.duration = time.monotonic() - started
+            result.stages.append(outcome)
+            print(f"  {'√' if outcome.status == 'ok' else '×'} {outcome.message}（{outcome.duration:.1f}s）")
+        result.exit_code = 1 if result.failed else 0
+        return result
+
+    # ------------------------------------------------------------ 阶段
+
+    def _stage_files(self) -> StageOutcome:
+        javsp = self.settings.javsp
+        self.input_scan = scan_input(
+            javsp.input_dir,
+            extensions=javsp.extensions,
+            minimum_size=javsp.minimum_size,
+            ignored_patterns=javsp.ignored_patterns,
+            skip_nfo_dir=javsp.skip_nfo_dir,
+        )
+        self.library = scan_library(javsp.library_dir)
+        scan = self.input_scan
+        lib = self.library
+        print(f"  待整理影片：{len(scan.files)} 个（{human_size(scan.total_size)}）")
+        print(f"  媒体库：{lib.films} 部影片，{lib.actress_count} 位演员")
+        if scan.skipped_small:
+            print(f"  跳过小于阈值的文件：{scan.skipped_small} 个")
+        if lib.missing_nfo_dirs:
+            print(f"  缺少 NFO 的目录：{lib.missing_nfo_dirs} 个")
+        if lib.bad_nfo:
+            print(f"  无法解析的 NFO：{lib.bad_nfo} 个")
+        metrics = {
+            "input_files": len(scan.files),
+            "input_bytes": scan.total_size,
+            "library_films": lib.films,
+            "actresses": lib.actress_count,
+            "missing_nfo_dirs": lib.missing_nfo_dirs,
+        }
+        return StageOutcome(
+            name="files",
+            status="ok",
+            message=f"待整理 {len(scan.files)} 个，媒体库 {lib.films} 部 / {lib.actress_count} 位演员",
+            metrics=metrics,
+        )
+
+
+_STAGE_TITLES = {
+    "files": "本地文件盘点",
+    "scrape": "刮削整理（JavSP）",
+    "refresh": "刷新媒体库（Emby）",
+    "avatars": "头像盘点与补全（Gfriends）",
+}
+
+
+def run_pipeline(settings: Settings, logger: logging.Logger) -> PipelineResult:
+    """按配置的阶段顺序执行流水线。"""
+    settings.log_dir.mkdir(parents=True, exist_ok=True)
+    return Pipeline(settings, logger).run()

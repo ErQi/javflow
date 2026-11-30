@@ -91,8 +91,13 @@ def main(argv: list[str] | None = None) -> int:
     logger, log_file = setup_logging(settings.log_dir, args.verbose)
     print_settings(settings, log_file)
     logger.info("配置加载完成：base=%s input=%s library=%s", settings.base_dir, settings.javsp.input_dir, settings.javsp.library_dir)
-    print("\n（当前为骨架版本：files/scrape/refresh/avatars 流水线将在后续提交实现）")
-    return EXIT_OK
+
+    from .pipeline import run_pipeline  # 延迟导入，避免 --version 等场景加载无关模块
+
+    result = run_pipeline(settings, logger)
+    print(f"\n{'√ 全部完成' if result.exit_code == 0 else '× 存在失败阶段，详见日志'}")
+    print(f"  日志：{log_file}")
+    return result.exit_code
 
 
 def entry() -> None:

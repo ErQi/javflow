@@ -137,7 +137,13 @@ class EmbyClientTest(unittest.TestCase):
     def test_wait_refresh_timeout_when_running_forever(self) -> None:
         self.state.scan_start = "T1"
         self.state.scan_polls_left = 10_000
-        result = self.client.wait_refresh(timeout=1, grace=1, poll=0.05)
+        # 不触发新扫描，避免假服务器把状态重置为“扫描完成”
+        original = self.client.trigger_refresh
+        self.client.trigger_refresh = lambda: None
+        try:
+            result = self.client.wait_refresh(timeout=1, grace=1, poll=0.05)
+        finally:
+            self.client.trigger_refresh = original
         self.assertEqual(result, "timeout")
 
     def test_http_error_raises(self) -> None:

@@ -285,11 +285,12 @@ def _load_toml(config_path: Path | None, base_dir: Path) -> tuple[dict, Path]:
             raise ConfigError(f"指定的配置文件不存在：{config_path}")
         with config_path.open("rb") as handle:
             return tomllib.load(handle), config_path.parent
-    for name in ("config.toml", "config.example.toml"):
-        candidate = base_dir / name
-        if candidate.is_file():
-            with candidate.open("rb") as handle:
-                return tomllib.load(handle), candidate.parent
+    for directory in (base_dir, base_dir.parent):
+        for name in ("config.toml", "config.example.toml"):
+            candidate = directory / name
+            if candidate.is_file():
+                with candidate.open("rb") as handle:
+                    return tomllib.load(handle), candidate.parent
     return {}, base_dir
 
 

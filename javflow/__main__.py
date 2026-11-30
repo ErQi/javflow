@@ -1,6 +1,6 @@
-"""``python -m javflow`` 入口。"""
+"""``python -m javflow`` 入口（同时作为 PyInstaller 打包入口）。"""
 
-from .cli import entry
+from javflow.cli import entry
 
 if __name__ == "__main__":
     entry()

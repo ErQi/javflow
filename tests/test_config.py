@@ -116,6 +116,18 @@ class LoadSettingsTest(unittest.TestCase):
             with self.assertRaises(ConfigError):
                 load_settings(base_dir=empty)
 
+    def test_config_toml_in_parent_is_used(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project, _ = build_fixture(root)
+            distribution = project / "dist"
+            distribution.mkdir()
+            (project / "config.toml").write_text(
+                '[emby]\nlibrary_name = "父级配置"\n', encoding="utf-8"
+            )
+            settings = load_settings(base_dir=distribution)
+            self.assertEqual(settings.emby.library_name, "父级配置")
+
     def test_unknown_step_raises(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

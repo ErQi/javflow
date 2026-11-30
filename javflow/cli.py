@@ -98,8 +98,26 @@ def main(argv: list[str] | None = None) -> int:
     return result.exit_code
 
 
+def _configure_stdio() -> None:
+    """统一控制台编码：避免打包后在 GBK 控制台上因 ✔/→ 等字符抛 UnicodeEncodeError。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+            ctypes.windll.kernel32.SetConsoleCP(65001)
+        except Exception:  # noqa: BLE001 - 无控制台（如重定向）时忽略
+            pass
+
+
 def entry() -> None:
     """控制台脚本入口，保证异常也以非零退出码结束。"""
+    _configure_stdio()
     try:
         code = main()
     except KeyboardInterrupt:

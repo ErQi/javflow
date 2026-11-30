@@ -1,0 +1,20 @@
+@echo off
+rem Run JavFlow unattended; the window closes automatically when it finishes.
+chcp 65001 >nul
+cd /d "%~dp0"
+
+if exist "%~dp0dist\javflow.exe" (
+    "%~dp0dist\javflow.exe" %*
+    exit /b %errorlevel%
+)
+
+where python >nul 2>nul
+if errorlevel 1 (
+    echo dist\javflow.exe not found and python is not available.
+    echo Run build.ps1 first, or install Python 3.11+.
+    timeout /t 10 >nul
+    exit /b 2
+)
+
+python -m javflow %*
+exit /b %errorlevel%

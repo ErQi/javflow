@@ -1,0 +1,23 @@
+[project]
+name = "javflow"
+version = "0.1.0"
+description = "JavSP 与 Gfriends Inputer 一体化流水线：盘点、刮削、刷新媒体库、补全头像"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "ErQi" }]
+keywords = ["javsp", "gfriends", "emby", "jellyfin", "pipeline"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+]
+
+[project.urls]
+Homepage = "https://github.com/ErQi/javflow"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["javflow*"]

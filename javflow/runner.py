@@ -10,6 +10,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -83,12 +84,14 @@ def run_command(
     log: logging.Logger,
     heartbeat: float = 30.0,
     env: dict[str, str] | None = None,
+    on_segment: Callable[[str], None] | None = None,
 ) -> RunResult:
     """执行命令并收集输出。
 
     - ``stdin`` 接 NUL：上游的 ``pause``/``input`` 会立即返回，不会卡死无人值守运行；
     - 超时后终止整棵进程树（JavSP 的封面下载没有超时，可能永久阻塞）；
-    - 输出按字节累积后统一解码，避免多字节字符被截断。
+    - 输出按 ``\\r``/``\\n`` 切分后实时回调 ``on_segment``，用于控制台进度；
+    - 返回的完整输出按字节统一解码，避免多字节字符被截断。
     """
     command = [str(item) for item in argv]
     log.debug("执行命令：%s（cwd=%s，超时=%ss）", " ".join(command), cwd, timeout)
@@ -107,14 +110,34 @@ def run_command(
         raise RuntimeError(f"无法启动 {command[0]}：{exc}") from exc
 
     chunks: list[bytes] = []
+    pending = b""
+
+    def _emit(segment: bytes) -> None:
+        text = _ANSI_ESCAPE.sub("", decode_bytes(segment)).strip()
+        if not text:
+            return
+        log.debug("[上游] %s", text)
+        if on_segment is not None:
+            try:
+                on_segment(text)
+            except Exception:  # noqa: BLE001 - 进度回调不应影响主流程
+                log.debug("进度回调异常", exc_info=True)
 
     def _reader() -> None:
+        nonlocal pending
         assert proc.stdout is not None
         while True:
-            chunk = proc.stdout.read(8192)
+            chunk = proc.stdout.read(4096)
             if not chunk:
                 break
             chunks.append(chunk)
+            pending += chunk
+            parts = re.split(rb"[\r\n]", pending)
+            pending = parts.pop()
+            for part in parts:
+                _emit(part)
+        if pending:
+            _emit(pending)
 
     reader = threading.Thread(target=_reader, name="javflow-runner", daemon=True)
     reader.start()
@@ -143,9 +166,6 @@ def run_command(
         proc.stdout.close()
     duration = time.monotonic() - started
     output = _clean(decode_bytes(b"".join(chunks)))
-    for line in output.splitlines():
-        if line.strip():
-            log.debug("[上游] %s", line)
     code = proc.returncode if proc.returncode is not None else -1
     log.debug("命令结束：%s，退出码=%s，耗时=%s", command[0], code, _fmt_duration(duration))
     return RunResult(code=code, output=output, timed_out=timed_out, duration=duration)

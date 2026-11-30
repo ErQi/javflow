@@ -54,7 +54,7 @@ def make_runner(library: Path, moves_per_call: list[set[str] | None], code: int 
     """构造假 runner：每次调用按 moves_per_call 决定移动哪些文件。"""
     calls: list[list[str]] = []
 
-    def runner(argv, *, cwd, timeout, log):
+    def runner(argv, *, cwd, timeout, log, on_segment=None):
         calls.append(list(argv))
         index = len(calls) - 1
         allowed = moves_per_call[index] if index < len(moves_per_call) else moves_per_call[-1]

@@ -66,6 +66,28 @@ class RunCommandTest(unittest.TestCase):
                     log=_logger(),
                 )
 
+    def test_segments_streamed_in_realtime(self) -> None:
+        segments: list[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run_command(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys, time; print('第一段'); time.sleep(0.05); "
+                    "sys.stdout.write('进度甲\\r'); sys.stdout.flush(); time.sleep(0.05); "
+                    "sys.stdout.write('进度乙\\n'); sys.stdout.flush()",
+                ],
+                cwd=Path(tmp),
+                timeout=30,
+                log=_logger(),
+                heartbeat=5,
+                on_segment=segments.append,
+            )
+        self.assertEqual(result.code, 0)
+        self.assertIn("第一段", segments)
+        self.assertIn("进度甲", segments)
+        self.assertIn("进度乙", segments)
+
 
 class DecodeTest(unittest.TestCase):
     def test_utf8(self) -> None:

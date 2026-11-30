@@ -11,11 +11,42 @@ from pathlib import Path
 from typing import Callable
 
 from .config import Settings
+from .progress import LiveStatus
 from .runner import RunResult, run_command
 
 _IMAGE_SUFFIX = re.compile(r"-\d+$")
 _IMPORTED_PATTERN = re.compile(r"本次导入/更新头像\s*(\d+)\s*枚")
 _PERSONS_PATTERN = re.compile(r"演职人员共\s*(\d+)\s*人，其中\s*(\d+)\s*人之前已有头像")
+_ACTIVE_PATTERN = re.compile(r"(正在下载|正在优化|正在导入|搜索信息)[:：]\s*(.+)")
+
+#: 上游阶段标记 → 控制台文案
+_STAGE_MARKERS = (
+    ("连接 Emby", "连接 Emby…"),
+    ("连接 Gfriends", "连接头像仓库…"),
+    ("引擎初始化", "初始化…"),
+    ("下载头像", "下载头像…"),
+    ("优化头像尺寸", "尺寸优化…"),
+    ("导入头像", "导入头像…"),
+    ("下载完成", "下载完成"),
+    ("导入完成", "导入完成"),
+)
+
+
+def progress_text(segment: str) -> str | None:
+    """把 Gfriends 的一条输出映射为控制台进度文案（返回 None 表示忽略）。"""
+    match = _ACTIVE_PATTERN.search(segment)
+    if match:
+        return f"{match.group(1)}：{match.group(2).strip()}"[:80]
+    for marker, label in _STAGE_MARKERS:
+        if marker in segment:
+            return label
+    return None
+
+
+def _update_status(status: LiveStatus, text: str) -> None:
+    mapped = progress_text(text)
+    if mapped:
+        status.update(mapped)
 
 
 @dataclass
@@ -189,12 +220,17 @@ def run_inputer(settings: Settings, logger: logging.Logger, *, runner: Runner = 
 
     # 固定读取自身目录下的 config.ini，因此必须以该目录为 cwd；-q 抑制交互，
     # --skip-update 跳过联网自更新，stdin 由 runner 接到 NUL。
-    result = runner(
-        [str(settings.gfriends.exe), "-q", "--skip-update"],
-        cwd=settings.gfriends.home,
-        timeout=settings.gfriends.timeout,
-        log=logger,
-    )
+    status = LiveStatus("Gfriends")
+    try:
+        result = runner(
+            [str(settings.gfriends.exe), "-q", "--skip-update"],
+            cwd=settings.gfriends.home,
+            timeout=settings.gfriends.timeout,
+            log=logger,
+            on_segment=lambda text: _update_status(status, text),
+        )
+    finally:
+        status.close()
     report.executed = True
     report.exit_code = result.code
     report.timed_out = result.timed_out

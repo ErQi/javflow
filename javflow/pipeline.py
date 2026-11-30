@@ -18,6 +18,7 @@ from .emby import EmbyClient, EmbyError, Library, Person
 from .gfriends import GfriendsIndex, GfriendsReport, run_inputer
 from .inventory import Inventory, build_inventory
 from .javsp import ScrapeReport, scrape
+from .progress import LiveStatus
 from .scanner import FAILED_DIRNAME, InputScan, LibraryStats, human_size, scan_input, scan_library
 
 
@@ -328,19 +329,31 @@ class Pipeline:
         """把 Avatar/ 与 image/ 中已有、但 Emby 缺头像的演员直接上传。"""
         if self.emby is None:
             return 0
+        candidates = [
+            entry
+            for entry in inventory.entries
+            if entry.status in {"local", "cached"} and entry.person_id
+        ]
+        if not candidates:
+            return 0
+        status = LiveStatus("本地头像直传") if len(candidates) > 3 else None
         uploaded = 0
-        for entry in inventory.entries:
-            if entry.status not in {"local", "cached"} or not entry.person_id:
-                continue
-            path = index.find_local_file(entry.name)
-            if path is None:
-                continue
-            try:
-                self.emby.upload_person_image(entry.person_id, path.read_bytes())
-                uploaded += 1
-                self.logger.info("直传头像：%s <- %s", entry.name, path)
-            except (EmbyError, OSError) as exc:
-                self.logger.warning("直传头像失败 %s：%s", entry.name, exc)
+        try:
+            for position, entry in enumerate(candidates, start=1):
+                path = index.find_local_file(entry.name)
+                if path is None:
+                    continue
+                if status is not None:
+                    status.update(f"{entry.name}（{position}/{len(candidates)}）")
+                try:
+                    self.emby.upload_person_image(entry.person_id or "", path.read_bytes())
+                    uploaded += 1
+                    self.logger.info("直传头像：%s <- %s", entry.name, path)
+                except (EmbyError, OSError) as exc:
+                    self.logger.warning("直传头像失败 %s：%s", entry.name, exc)
+        finally:
+            if status is not None:
+                status.close()
         return uploaded
 
     def _refresh_inventory(self, index: GfriendsIndex, *, persist: bool = True) -> Inventory:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -10,11 +11,31 @@ from pathlib import Path
 from typing import Callable
 
 from .config import Settings, render_javsp_config
+from .progress import LiveStatus
 from .runner import RunResult, run_command
 from .scanner import FAILED_DIRNAME, STAGE_DIRNAME, MediaFile, scan_input
 
 #: 上游表示“没有找到任何可整理的影片”的输出片段
 _NO_FILES_HINT = "未找到影片文件"
+
+#: tqdm 进度条：``整理影片:  62%|...`` / ``步骤:  50%|...``
+_TQDM_PERCENT = re.compile(r"(整理影片|步骤)\s*[:：]?\s*(\d+)\s*%")
+_ACTIVE_FILE = re.compile(r"正在整理[:：]\s*(.+)")
+
+
+def progress_text(segment: str) -> str | None:
+    """把 JavSP 的一条输出映射为控制台进度文案（返回 None 表示忽略）。"""
+    match = _TQDM_PERCENT.search(segment)
+    if match:
+        return f"{match.group(1)} {match.group(2)}%"
+    match = _ACTIVE_FILE.search(segment)
+    if match:
+        return f"整理：{match.group(1).strip()}"
+    if _NO_FILES_HINT in segment:
+        return "未识别到可整理的影片"
+    if "扫描影片文件" in segment:
+        return "扫描影片文件…"
+    return None
 
 
 @dataclass
@@ -141,14 +162,27 @@ def _run_javsp(
     config_path: Path,
     logger: logging.Logger,
     runner: Runner,
+    *,
+    title: str = "JavSP",
 ) -> RunResult:
     # 不传 -i：打包版会把命令行参数写进 override.yml（GBK），中文路径下会解码失败
-    return runner(
-        [str(settings.javsp.exe), "-c", str(config_path)],
-        cwd=settings.javsp.workdir,
-        timeout=settings.javsp.timeout,
-        log=logger,
-    )
+    status = LiveStatus(title)
+    try:
+        return runner(
+            [str(settings.javsp.exe), "-c", str(config_path)],
+            cwd=settings.javsp.workdir,
+            timeout=settings.javsp.timeout,
+            log=logger,
+            on_segment=lambda text: _update_status(status, text),
+        )
+    finally:
+        status.close()
+
+
+def _update_status(status: LiveStatus, text: str) -> None:
+    mapped = progress_text(text)
+    if mapped:
+        status.update(mapped)
 
 
 def scrape(
@@ -284,7 +318,7 @@ def _isolate(
             report.failed.append(FailedFile(path=item.path, reason=f"无法移入隔离目录：{exc}"))
             continue
 
-        result = _run_javsp(settings, stage_config, logger, runner)
+        result = _run_javsp(settings, stage_config, logger, runner, title="JavSP 隔离重试")
         if not staged.exists():
             report.processed += 1
             logger.info("隔离执行成功：%s", item.path.name)

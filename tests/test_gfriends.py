@@ -69,7 +69,7 @@ class RunInputerTest(unittest.TestCase):
             settings = make_settings(root)
             calls: list[list[str]] = []
 
-            def fake_runner(argv, *, cwd, timeout, log):
+            def fake_runner(argv, *, cwd, timeout, log, on_segment=None):
                 calls.append([str(item) for item in argv])
                 self.assertEqual(Path(cwd), root)
                 return RunResult(code=0, output=SAMPLE_OUTPUT, timed_out=False, duration=1.0)

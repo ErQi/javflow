@@ -89,7 +89,7 @@ dist\JavFlow-0.3.0-windows-x64.zip            # 分发压缩包
 | `paths` | `input_dir` / `library_dir` | 待处理目录 / 媒体库根目录 |
 | `network` | `proxy` | 本地 HTTP 代理（Clash/V2Ray 的 HTTP 入口）；留空直连 |
 | | `timeout` / `retries` / `interval` | 超时、429/5xx 重试次数、请求最小间隔（秒） |
-| `scraper` | `sites` | 站点顺序，默认 `["javdb","jav321"]`（javdb 标题/封面/演员/类型，jav321 简介） |
+| `scraper` | `sites` | 站点顺序，默认 `["javdb","jav321","fanza"]`（javdb 标题/封面/演员/类型，jav321 简介，fanza 补简介与日文标题） |
 | | `min_size_mb` | 小于该大小的文件不当作影片 |
 | `translate` | `engine` | `google`（免费）/ `openai`（OpenAI 兼容）/ `none` |
 | | `target` | 目标语言，默认 `zh-CN` |
@@ -111,7 +111,7 @@ dist\JavFlow-0.3.0-windows-x64.zip            # 分发压缩包
 | 番号 | 文件名识别（支持 `ABP-123`、`abp123`、`FC2-1234567`、`118abp00123`、`[组名]SSIS-001ch` 等） |
 | 标题（中文） | JavDB 中文标题；缺失时翻译日文标题 |
 | 原始标题 | JavDB origin-title / JAV321 标题 |
-| 简介 | JAV321 作品说明，翻译为目标语言 |
+| 简介 | FANZA（DMM）作品说明优先，缺失时用 JAV321 作品说明；翻译为目标语言 |
 | 封面 | JavDB `video-cover`，失败时用 JAV321 的 DMM 封面 |
 | 演员 / 类型 / 日期 / 片商 / 系列 / 时长 / 评分 | JavDB 详情页 |
 | NFO / 海报 | 本地生成：`movie.nfo`、`poster.jpg`（2:3 裁剪）、`fanart.jpg`（原图） |

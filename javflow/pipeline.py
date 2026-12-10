@@ -22,6 +22,7 @@ from .polish import polish
 from .progress import LiveStatus
 from .scanner import InputScan, LibraryStats, human_size, scan_input, scan_library
 from .scrapers import Scraper, scrape
+from .scrapers.fanza import FanzaScraper
 from .scrapers.jav321 import Jav321Scraper
 from .scrapers.javdb import JavDbScraper
 from .tidy import (
@@ -574,7 +575,7 @@ class Pipeline:
             self._input_scanned = True
 
     def _build_scrapers(self) -> list[Scraper]:
-        available = {"javdb": JavDbScraper(), "jav321": Jav321Scraper()}
+        available = {"javdb": JavDbScraper(), "jav321": Jav321Scraper(), "fanza": FanzaScraper()}
         scrapers: list[Scraper] = []
         for site in self.settings.scraper.sites:
             scraper = available.get(site)

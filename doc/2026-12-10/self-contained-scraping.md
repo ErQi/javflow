@@ -79,7 +79,13 @@ library NFO ──演员清单──> 头像盘点 ──本地/缓存/仓库─
   - 搜索：`POST https://www.jav321.com/search`，表单 `sn=<番号>`，302 到 `/video/<dmmid>`；
   - 详情：`h3` 标题、`img` 的 DMM 封面（`ps.jpg` → `pl.jpg`）、`/star/<id>/1` 演员、
     `/genre/<id>/1` 类型、正文中的作品说明（长句段落）。
-- 抓取失败判定：两站都无结果或缺标题/封面 → 该部失败，文件留在待处理目录。
+- **FANZA（DMM）**
+  - 详情：`GET https://www.dmm.co.jp/digital/videoa/-/detail/=/cid=<cid>/`，`cid` 为「小写前缀 + 5 位数字」（`HMN-808` → `hmn00808`）；
+  - DMM 已把详情页改成 `video.dmm.co.jp` 的 SPA，普通 UA 只拿到空壳；**用 Googlebot UA** 才会返回服务端渲染的整页，
+    里面 `<script type="application/ld+json">` 有 `name`（日文标题）、`description`（完整作品简介）、`image`、`brand`、`aggregateRating`；
+  - 需要 `Cookie: age_check_done=1` 跳过 R18 认证；
+  - 简介质量最好、覆盖最全，作为简介的首选来源；FC2 等无 cid 的番号不支持。
+- 抓取失败判定：各站都无结果或缺标题/封面 → 该部失败，文件留在待处理目录。
 
 ## 5. 翻译
 

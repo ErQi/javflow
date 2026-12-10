@@ -27,7 +27,7 @@ class NetworkSettings:
 
 @dataclass(frozen=True)
 class ScraperSettings:
-    sites: tuple[str, ...] = ("javdb", "jav321")
+    sites: tuple[str, ...] = ("javdb", "jav321", "fanza")
     min_size_bytes: int = 100 * 1024 * 1024
 
 
@@ -156,7 +156,7 @@ def load_settings(
     )
 
     scraper_table = _table(data, "scraper")
-    sites = scraper_table.get("sites") or ["javdb", "jav321"]
+    sites = scraper_table.get("sites") or ["javdb", "jav321", "fanza"]
     scraper = ScraperSettings(
         sites=tuple(str(site).lower() for site in sites),
         min_size_bytes=int(float(scraper_table.get("min_size_mb", 100)) * 1024 * 1024),

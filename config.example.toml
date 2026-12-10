@@ -18,7 +18,7 @@ interval = 1.2
 
 [scraper]
 # 站点顺序：javdb 提供标题/封面/演员/类型，jav321 提供作品简介
-sites = ["javdb", "jav321"]
+sites = ["javdb", "jav321", "fanza"]
 # 小于该大小的文件不作为影片处理
 min_size_mb = 100
 

@@ -96,7 +96,18 @@ library NFO ──演员清单──> 头像盘点 ──本地/缓存/仓库─
 - 上传：`POST /Items/{personId}/Images/Primary`，body 为 base64 JPEG（与 Gfriends 相同接口）；
 - 只处理媒体库 NFO 中出现的演员；Emby 中不存在时标为“Emby 无此人”。
 
-## 7. 代理、限流与失败处理
+## 7. 存量库汉化（localize）
+
+需求：已整理进媒体库的影片，其 NFO 里的标题与简介仍是日文，需要批量汉化。
+
+- 只处理“目录里同时有视频”的影片，跳过已删影片的残留 NFO；
+- 读取 `<title>` / `<plot>`，仅当含假名或非中文时翻译；标题保留开头的番号（`ABC-123 `）；
+- 写回前把原 NFO 备份到本次结果目录 `logs/javflow-<时间戳>/localize-backup-<时间戳>/`，按相对路径还原；
+- 已中文的跳过，重复运行只补未翻译的；
+- Google 接口按 `translate.interval`（默认 0.4s）限速、`translate.workers`（默认 3）并发；
+- 之后可接 `refresh` 让 Emby 重新读取 NFO。
+
+## 8. 代理、限流与失败处理
 
 - `network.proxy` 同时用于站点、封面、翻译、头像；
 - 相邻请求最小间隔 `interval`（默认 1.2s）；429/5xx 指数退避（2/4/8…，上限 30s）；

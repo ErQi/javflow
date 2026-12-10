@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import random
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -74,6 +75,7 @@ class HttpClient:
         self.user_agent = user_agent
         self._transport = transport or self._default_transport
         self._last_request = 0.0
+        self._rate_lock = threading.Lock()
 
     # ------------------------------------------------------------ 对外
 
@@ -132,10 +134,11 @@ class HttpClient:
     def _wait(self) -> None:
         if self.interval <= 0:
             return
-        elapsed = time.monotonic() - self._last_request
-        if elapsed < self.interval:
-            time.sleep(self.interval - elapsed)
-        self._last_request = time.monotonic()
+        with self._rate_lock:
+            elapsed = time.monotonic() - self._last_request
+            if elapsed < self.interval:
+                time.sleep(self.interval - elapsed)
+            self._last_request = time.monotonic()
 
     @staticmethod
     def _backoff(attempt: int) -> None:

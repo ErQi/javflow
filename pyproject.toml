@@ -1,6 +1,6 @@
 [project]
 name = "javflow"
-version = "0.2.0"
+version = "0.2.1"
 description = "自包含的影片刮削、翻译、归档与演员头像补全流水线（JavDB + JAV321 + Emby）"
 readme = "README.md"
 requires-python = ">=3.11"

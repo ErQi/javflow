@@ -23,10 +23,11 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "阶段说明：\n"
-            "  files    盘点本地影片与媒体库演员\n"
-            "  scrape   抓取元数据、翻译标题简介、下载封面、写 NFO 并归档\n"
-            "  refresh  刷新 Emby 媒体库并等待扫描完成\n"
-            "  avatars  下载/裁剪演员头像并导入 Emby\n"
+            "  files     盘点本地影片与媒体库演员\n"
+            "  scrape    抓取元数据、翻译标题简介、下载封面、写 NFO 并归档\n"
+            "  refresh   刷新 Emby 媒体库并等待扫描完成\n"
+            "  avatars   下载/裁剪演员头像并导入 Emby\n"
+            "  localize  把已有媒体库 NFO 的标题与简介汉化（原文件备份到结果目录）\n"
         ),
     )
     parser.add_argument("-c", "--config", type=Path, help="config.toml 路径（默认项目根目录）")

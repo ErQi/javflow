@@ -14,6 +14,7 @@ from .emby import EmbyClient, EmbyError, Library, Person
 from .http import HttpClient
 from .identify import identify
 from .inventory import Inventory, build_inventory
+from .localize import localize
 from .models import Movie, VideoId
 from .organize import move_video, save_images, target_dir, write_nfo
 from .progress import LiveStatus
@@ -88,6 +89,7 @@ _STAGE_TITLES = {
     "scrape": "刮削、翻译与归档",
     "refresh": "刷新媒体库（Emby）",
     "avatars": "头像盘点与补全",
+    "localize": "存量库汉化",
 }
 
 _SCAN_LABELS = {
@@ -109,6 +111,12 @@ class Pipeline:
             retries=settings.network.retries,
             interval=settings.network.interval,
         )
+        self.translate_client = HttpClient(
+            proxy=settings.network.proxy or None,
+            timeout=settings.network.timeout,
+            retries=settings.network.retries,
+            interval=settings.translate.interval,
+        )
         self.input_scan = InputScan()
         self.library = LibraryStats()
         self.scrape_report: ScrapeReport | None = None
@@ -126,6 +134,7 @@ class Pipeline:
             "scrape": self._stage_scrape,
             "refresh": self._stage_refresh,
             "avatars": self._stage_avatars,
+            "localize": self._stage_localize,
         }
 
     # ------------------------------------------------------------ 入口
@@ -211,7 +220,7 @@ class Pipeline:
 
         scrapers = self._build_scrapers()
         translator = Translator(
-            self.client,
+            self.translate_client,
             engine=self.settings.translate.engine,
             target=self.settings.translate.target,
             openai_url=self.settings.translate.openai_url,
@@ -253,6 +262,62 @@ class Pipeline:
             outcome_status = "warn"
         message = f"完成 {report.processed} 个，失败 {len(report.failed)} 个，跳过 {len(report.skipped)} 个"
         return StageOutcome(name="scrape", status=outcome_status, message=message, metrics=metrics)
+
+    # ------------------------------------------------------------ localize
+
+    def _stage_localize(self) -> StageOutcome:
+        if self.settings.translate.engine == "none":
+            return StageOutcome(name="localize", status="skip", message="未启用翻译引擎")
+        if self.settings.dry_run:
+            return StageOutcome(name="localize", status="skip", message="dry-run：跳过存量库汉化")
+        translator = Translator(
+            self.translate_client,
+            engine=self.settings.translate.engine,
+            target=self.settings.translate.target,
+            openai_url=self.settings.translate.openai_url,
+            openai_api_key=self.settings.translate.openai_api_key,
+            openai_model=self.settings.translate.openai_model,
+        )
+        status = LiveStatus("汉化")
+        try:
+            report = localize(
+                self.settings.library_dir,
+                translator,
+                self.logger,
+                backup_root=self.run_dir,
+                progress=lambda index, total, name: status.update(f"{index}/{total} {name[:24]}")
+                if index % 5 == 0 or index == total
+                else None,
+                dry_run=self.settings.dry_run,
+                workers=self.settings.translate.workers,
+            )
+        finally:
+            status.close()
+
+        print(
+            f"  扫描 {report.scanned} 个影片：标题翻译 {report.translated_titles} 个，"
+            f"简介翻译 {report.translated_plots} 个，已是中文 {report.skipped} 个，失败 {report.failed} 个"
+        )
+        if report.backup_dir is not None and not self.settings.dry_run:
+            print(f"  原 NFO 备份：{report.backup_dir}")
+        for path, reason in report.failures[:5]:
+            print(f"    × {path.parent.name}：{reason}")
+
+        metrics = {
+            "scanned": report.scanned,
+            "titles": report.translated_titles,
+            "plots": report.translated_plots,
+            "skipped": report.skipped,
+            "failed": report.failed,
+        }
+        if report.failed and not (report.translated_titles or report.translated_plots):
+            stage_status = "fail"
+        elif report.failed:
+            stage_status = "warn"
+        else:
+            stage_status = "ok"
+        message = f"标题 {report.translated_titles} / 简介 {report.translated_plots}，失败 {report.failed}"
+        return StageOutcome(name="localize", status=stage_status, message=message, metrics=metrics)
 
     def _scan_input(self) -> None:
         if not self._input_scanned:

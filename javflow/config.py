@@ -7,7 +7,10 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-STEPS: tuple[str, ...] = ("files", "scrape", "refresh", "avatars")
+#: 流水线阶段（按执行顺序）
+DEFAULT_STEPS: tuple[str, ...] = ("files", "scrape", "refresh", "avatars")
+#: 全部可用阶段（localize 为存量库汉化，默认不参与全流程）
+STEPS: tuple[str, ...] = (*DEFAULT_STEPS, "localize")
 
 
 class ConfigError(RuntimeError):
@@ -35,6 +38,8 @@ class TranslateSettings:
     openai_url: str = ""
     openai_api_key: str = ""
     openai_model: str = ""
+    interval: float = 0.4
+    workers: int = 3
 
 
 @dataclass(frozen=True)
@@ -164,6 +169,8 @@ def load_settings(
         openai_url=str(translate_table.get("openai_url") or ""),
         openai_api_key=str(translate_table.get("openai_api_key") or ""),
         openai_model=str(translate_table.get("openai_model") or ""),
+        interval=float(translate_table.get("interval", 0.4)),
+        workers=max(1, int(translate_table.get("workers", 3))),
     )
 
     organize_table = _table(data, "organize")
@@ -184,7 +191,7 @@ def load_settings(
     pipeline_table = _table(data, "pipeline")
     log_dir = _resolve(config_base, pipeline_table.get("log_dir"), "logs")
     steps_value = steps if steps is not None else pipeline_table.get("steps")
-    parsed_steps = _parse_steps(steps_value, STEPS)
+    parsed_steps = _parse_steps(steps_value, DEFAULT_STEPS)
     if ("refresh" in parsed_steps or "avatars" in parsed_steps) and (
         not emby.host or not emby.api_key
     ):

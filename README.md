@@ -13,6 +13,7 @@
 | `scrape` | 从文件名识别番号 → JavDB/JAV321 抓取元数据 → 翻译标题与简介 → 下载封面 → 生成 NFO、`poster.jpg`、`fanart.jpg` → 归档文件名与目录 |
 | `refresh` | 触发 Emby 扫描并等待完成，拉取人员与头像状态 |
 | `avatars` | 盘点 `Avatar/`、下载缓存与 Gfriends 仓库索引 → 下载并按 2:3 裁剪 → 上传 Emby |
+| `localize` | 把**已有媒体库** NFO 里的标题与简介汉化；已是中文跳过，原 NFO 备份到本次结果目录 |
 
 ## 环境
 
@@ -54,6 +55,7 @@ api_key = '你的 Emby API Key'
 python -m javflow                 # 全流程
 python -m javflow --dry-run       # 只盘点，不联网、不改文件
 python -m javflow --steps files,scrape
+python -m javflow --steps localize,refresh   # 汉化已有库并刷新 Emby
 python -m javflow --verbose
 python -m javflow --version
 ```
@@ -86,6 +88,7 @@ dist\JavFlow-0.2.0-windows-x64.zip            # 分发压缩包
 | | `min_size_mb` | 小于该大小的文件不当作影片 |
 | `translate` | `engine` | `google`（免费）/ `openai`（OpenAI 兼容）/ `none` |
 | | `target` | 目标语言，默认 `zh-CN` |
+| | `interval` / `workers` | 翻译请求间隔（秒）与并发数（默认 0.4 / 3） |
 | | `openai_url` / `openai_api_key` / `openai_model` | `engine=openai` 时使用（DeepSeek 等） |
 | `organize` | `folder_pattern` | 目录模板，变量：`{actress}` `{num}` `{title}` `{original_title}` `{maker}` `{series}` `{date}` `{year}` |
 | | `max_title` | 标题截断长度 |

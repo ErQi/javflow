@@ -14,3 +14,8 @@ config.toml
 
 # 上游源码调研副本（不随仓库发布）
 _research/
+
+# 自包含版本的运行缓存与本地头像
+.cache/
+Avatar/
+

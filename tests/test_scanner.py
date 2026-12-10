@@ -1,4 +1,4 @@
-"""本地扫描与文件盘点的测试。"""
+"""本地扫描与媒体库统计测试。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from pathlib import Path
 from javflow.scanner import (
     FAILED_DIRNAME,
     STAGE_DIRNAME,
-    human_size,
     parse_nfo_actresses,
     scan_input,
     scan_library,
@@ -34,7 +33,7 @@ def write_video(path: Path, size: int = 32) -> None:
 
 
 class ScanInputTest(unittest.TestCase):
-    def test_rules_follow_javsp(self) -> None:
+    def test_rules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "待处理"
             write_video(root / "ABC-123.mp4", 64)
@@ -47,19 +46,12 @@ class ScanInputTest(unittest.TestCase):
             write_video(root / "nfodir" / "已整理.mp4", 64)
             (root / "nfodir" / "movie.nfo").write_text("<movie/>", encoding="utf-8")
 
-            result = scan_input(
-                root,
-                extensions=(".mp4", ".mkv"),
-                minimum_size=16,
-                ignored_patterns=(r"^\.", r"^skipdir$"),
-                skip_nfo_dir=True,
-            )
+            result = scan_input(root, minimum_size=16, ignored_patterns=(r"^\.", r"^skipdir$"))
 
         names = sorted(item.path.name for item in result.files)
         self.assertEqual(names, ["ABC-123.mp4", "DEF-456.mkv"])
         self.assertEqual(result.skipped_small, 1)
         self.assertEqual(result.skipped_nfo_dirs, 1)
-        self.assertGreater(result.total_size, 0)
 
 
 class NfoTest(unittest.TestCase):
@@ -71,7 +63,7 @@ class NfoTest(unittest.TestCase):
 
 
 class LibraryTest(unittest.TestCase):
-    def test_counts_and_missing_nfo(self) -> None:
+    def test_counts_and_orphans(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "小电影"
             first = root / "八掛うみ" / "[ABP-123] 标题"
@@ -84,42 +76,16 @@ class LibraryTest(unittest.TestCase):
 
             write_video(root / "新演员" / "[ABP-789] 标题" / "ABP-789.mp4")
 
+            orphan = root / "#未知女优" / "[ABP-000] 已删除"
+            orphan.mkdir(parents=True)
+            write_nfo(orphan / "movie.nfo", "ABP-000", ["已删演员"])
+
             stats = scan_library(root)
 
         self.assertEqual(stats.films, 2)
         self.assertEqual(stats.actresses, {"八掛うみ": 1, "共演者": 2})
-        self.assertEqual(stats.actress_count, 2)
         self.assertEqual(stats.missing_nfo_dirs, 1)
-        self.assertEqual(len(stats.missing_nfo_samples), 1)
-
-    def test_bad_nfo_counted(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "小电影"
-            bad = root / "坏文件"
-            bad.mkdir(parents=True)
-            (bad / "movie.nfo").write_text("<movie>", encoding="utf-8")
-            write_video(bad / "坏文件.mp4")
-            stats = scan_library(root)
-        self.assertEqual(stats.bad_nfo, 1)
-        self.assertEqual(stats.films, 0)
-
-    def test_nfo_without_video_is_orphan(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "小电影"
-            orphan = root / "#未知女优" / "[ABC-001] 已删除影片"
-            orphan.mkdir(parents=True)
-            write_nfo(orphan / "movie.nfo", "ABC-001", ["已删演员"])
-            stats = scan_library(root)
-        self.assertEqual(stats.films, 0)
         self.assertEqual(stats.orphan_nfo_dirs, 1)
-        self.assertEqual(stats.actress_count, 0)
-
-
-class HumanSizeTest(unittest.TestCase):
-    def test_format(self) -> None:
-        self.assertEqual(human_size(512), "512B")
-        self.assertEqual(human_size(1536), "1.5KB")
-        self.assertEqual(human_size(2 * 1024**3), "2.0GB")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,5 @@
+> **状态：历史设计（0.1.x 编排器版本）。2026-12-10 已重构为自包含实现，见 [doc/2026-12-10/self-contained-scraping.md](../2026-12-10/self-contained-scraping.md)。**
+
 # JavFlow：JavSP 与 Gfriends Inputer 一体化流水线
 
 - 状态：设计稿（待实施）

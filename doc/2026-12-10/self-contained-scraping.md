@@ -1,0 +1,116 @@
+# JavFlow 0.2：自包含刮削与头像实现
+
+- 日期：2026-12-10
+- 状态：已实现
+- 前置决策：路线 B（自研精简实现），不再调用 JavSP / Gfriends Inputer 的可执行文件
+
+## 1. 需求
+
+1. 把两个上游的能力整合进**同一个新程序**：不启动外部 exe、不依赖它们的目录与配置。
+2. 核心能力：
+   - 能刮削；
+   - 能走本地代理反爬；
+   - 信息刮削：标题、简介、翻译；
+   - 演员头像、裁剪；
+   - 与原有两套功能等价（整理归档、NFO、Emby 导入）。
+
+## 2. 目标与非目标
+
+**目标**
+
+- 单一 `config.toml`、单一进程、单一产物；
+- 番号识别 → 多站点抓取合并 → 翻译 → 封面下载/裁剪 → NFO/归档 → Emby 刷新 → 头像补全；
+- 所有网络请求统一走本地代理，带间隔与退避；
+- 失败按“单部影片 / 单张头像”隔离，不中断整批。
+
+**非目标（Rejected）**
+
+1. 不内嵌 JavSP 源码（GPL-3 传染、依赖重、需要跟随上游改版）。
+2. 不做全站点覆盖：只维护 JavDB（元数据/封面/演员/类型）与 JAV321（简介）两个源，够用且可控。
+3. 不做磁链下载、播放器、去重、改名历史等库维护功能。
+4. 不做 AI 人脸检测裁剪：采用 2:3 比例裁剪 + 可调纵向焦点（`crop_bias`），避免引入 OpenCV 与模型文件。
+5. 不做多服务器/多媒体库并行：只处理配置里的一个 Emby 库。
+6. 不做翻译引擎全家桶：`google`（免费、免密钥）与 `openai` 兼容接口两种，够覆盖 DeepSeek 等。
+
+## 3. 架构
+
+```
+javflow/
+  cli.py           参数、日志、退出码
+  config.py        config.toml：路径/网络/站点/翻译/整理/Emby/头像
+  http.py          代理、UA、限速、429/5xx 退避、gzip、重定向后的最终 URL
+  identify.py      文件名 → 番号（DVD / FC2 / cid）
+  models.py        Movie / VideoId，字段补齐合并
+  scrapers/
+    __init__.py    站点协议、合并与 scrape 入口
+    javdb.py       搜索 + 详情解析（标题/封面/演员/类型/日期/片商/系列/时长/评分）
+    jav321.py      搜索（POST sn=）+ 详情解析（简介/演员/类型/封面）
+    _html.py       去标签、属性提取
+  translate.py     Google 免费接口 / OpenAI 兼容接口 / 语言判断
+  images.py        Pillow：打开、2:3 裁剪、JPEG 编码
+  organize.py      命名模板、NFO、封面/海报、移动文件、重名避让
+  avatars.py       Gfriends Filetree 索引、下载、裁剪、缓存（本地优先）
+  inventory.py     头像状态归类（已导入/本地/缓存/仓库/未匹配/无来源）
+  scanner.py       待处理目录与媒体库统计
+  emby.py          刷新等待、人员分页、头像上传
+  pipeline.py      四阶段编排与统计
+  report.py        控制台汇总与 JSON 产物
+  progress.py      单行实时进度
+```
+
+数据流：
+
+```
+待处理目录 ──identify──> VideoId ──javdb+jav321──> Movie ──translate──> Movie
+                                        │
+                                        ├─ 下载封面 → fanart.jpg + poster.jpg(2:3)
+                                        ├─ movie.nfo
+                                        └─ 移动影片到 library/{模板}
+library NFO ──演员清单──> 头像盘点 ──本地/缓存/仓库──> 裁剪 2:3 ──> Emby 上传
+```
+
+## 4. 站点与字段（实测 2026-12）
+
+- **JavDB**
+  - 搜索：`GET https://javdb.com/search?q=<番号>&f=all`，结果块 `a.box` 内 `<strong>` 为番号；
+  - 详情：`GET /v/<id>`；标题 `strong.current-title`（中文）、`span.origin-title`（日文）、
+    封面 `img.video-cover`、`div.panel-block` 内的番号/日期/时长/片商/系列/评分/類別/演員。
+- **JAV321**
+  - 搜索：`POST https://www.jav321.com/search`，表单 `sn=<番号>`，302 到 `/video/<dmmid>`；
+  - 详情：`h3` 标题、`img` 的 DMM 封面（`ps.jpg` → `pl.jpg`）、`/star/<id>/1` 演员、
+    `/genre/<id>/1` 类型、正文中的作品说明（长句段落）。
+- 抓取失败判定：两站都无结果或缺标题/封面 → 该部失败，文件留在待处理目录。
+
+## 5. 翻译
+
+- `needs_translation`：含假名或非中文才翻译，已中文的标题不重复翻译；
+- Google：`translate.googleapis.com/translate_a/single`，按句切分到 1500 字以内；
+- OpenAI 兼容：`chat/completions`，`Authorization: Bearer`，只要求模型返回译文；
+- 失败保留原文并记日志，不影响归档。
+
+## 6. 头像与裁剪
+
+- 索引：`Filetree.json` 缓存 7 天；默认去掉 `AI-Fix-` 前缀，`prefer_ai=true` 时保留；
+- 名字匹配：精确 → 去除 `（…）`/`(…)` 后再匹配；
+- 来源：`Avatar/` → 缓存 → 仓库；下载后 2:3 裁剪再入缓存；
+- 上传：`POST /Items/{personId}/Images/Primary`，body 为 base64 JPEG（与 Gfriends 相同接口）；
+- 只处理媒体库 NFO 中出现的演员；Emby 中不存在时标为“Emby 无此人”。
+
+## 7. 代理、限流与失败处理
+
+- `network.proxy` 同时用于站点、封面、翻译、头像；
+- 相邻请求最小间隔 `interval`（默认 1.2s）；429/5xx 指数退避（2/4/8…，上限 30s）；
+- 单部影片失败：记录原因、保留文件、继续下一部；全部失败时阶段失败（退出码 1）；
+- 单张头像失败：计数并继续；不影响其他演员。
+
+## 8. 验证
+
+- 单元测试：番号识别、两站解析（构造 HTML）、翻译、命名/NFO、2:3 裁剪、头像来源优先级、配置校验、扫描统计、盘点分类、进度输出。
+- 端到端（真实网络 + 本地代理）：
+  - `ABP-123` 1MB 测试文件 → 9 秒完成：中文标题、日文原名、翻译后的简介、`movie.nfo`、`poster.jpg`（2:3）、`fanart.jpg`，影片移动到 `演员/[ABP-123] 标题/`；
+  - 真实媒体库 805 部 / 250 位演员盘点；删除 Emby 中 MINAMO 头像后，运行 `--steps avatars` 成功从仓库下载 1 枚、裁剪并上传，头像恢复。
+
+## 9. 迁移说明
+
+0.1.x 的 `runner.py` / `javsp.py` / `gfriends.py`（子进程编排、exe 发现、上游配置兼容）已删除；
+`config.toml` 换成新格式（见 `config.example.toml`），不再读取上游 `config.yml` / `config.ini`。

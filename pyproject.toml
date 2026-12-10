@@ -1,16 +1,17 @@
 [project]
 name = "javflow"
-version = "0.1.0"
-description = "JavSP 与 Gfriends Inputer 一体化流水线：盘点、刮削、刷新媒体库、补全头像"
+version = "0.2.0"
+description = "自包含的影片刮削、翻译、归档与演员头像补全流水线（JavDB + JAV321 + Emby）"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "ErQi" }]
-keywords = ["javsp", "gfriends", "emby", "jellyfin", "pipeline"]
+keywords = ["scraper", "emby", "jellyfin", "translation", "avatar", "metadata"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: Microsoft :: Windows",
 ]
+dependencies = ["Pillow>=10"]
 
 [project.urls]
 Homepage = "https://github.com/ErQi/javflow"

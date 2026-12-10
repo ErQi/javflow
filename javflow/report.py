@@ -27,19 +27,17 @@ def _stage_dict(result: "PipelineResult") -> list[dict]:
 
 
 def write_artifacts(pipeline: "Pipeline", result: "PipelineResult", started_at: str) -> Path:
-    """把本次运行的清单与汇总写入 ``logs/javflow-<时间戳>/``。"""
     run_dir = pipeline.run_dir
     run_dir.mkdir(parents=True, exist_ok=True)
 
     files_payload = {
-        "input_dir": str(pipeline.settings.javsp.input_dir),
+        "input_dir": str(pipeline.settings.input_dir),
         "input_files": [
             {"path": str(item.path), "size": item.size} for item in pipeline.input_scan.files
         ],
-        "library_dir": str(pipeline.settings.javsp.library_dir),
+        "library_dir": str(pipeline.settings.library_dir),
         "library_films": pipeline.library.films,
         "actresses": pipeline.library.actresses,
-        "missing_nfo_dirs": [str(path) for path in pipeline.library.missing_nfo_samples],
         "missing_nfo_count": pipeline.library.missing_nfo_dirs,
         "orphan_nfo_count": pipeline.library.orphan_nfo_dirs,
     }
@@ -47,12 +45,23 @@ def write_artifacts(pipeline: "Pipeline", result: "PipelineResult", started_at: 
         json.dumps(files_payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
+    if pipeline.scrape_report is not None:
+        scrape = pipeline.scrape_report
+        payload = {
+            "pending": scrape.pending,
+            "processed": scrape.processed,
+            "skipped": [{"path": str(path), "reason": reason} for path, reason in scrape.skipped],
+            "failed": [{"path": str(path), "reason": reason} for path, reason in scrape.failed],
+        }
+        (run_dir / "scrape.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
     if pipeline.inventory is not None:
         inventory = pipeline.inventory
-        avatars_payload = {
+        payload = {
             "counts": inventory.counts,
             "total": inventory.total,
-            "repository_available": inventory.repository_available,
             "entries": [
                 {
                     "name": entry.name,
@@ -64,7 +73,7 @@ def write_artifacts(pipeline: "Pipeline", result: "PipelineResult", started_at: 
             ],
         }
         (run_dir / "avatars.json").write_text(
-            json.dumps(avatars_payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
     summary = {
@@ -76,36 +85,35 @@ def write_artifacts(pipeline: "Pipeline", result: "PipelineResult", started_at: 
         "exit_code": result.exit_code,
         "stages": _stage_dict(result),
     }
-    summary_path = run_dir / "summary.json"
-    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    (run_dir / "summary.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     return run_dir
 
 
 def render_console(pipeline: "Pipeline", result: "PipelineResult", log_file: Path | None = None) -> str:
-    """渲染末尾的中文摘要。"""
     lines: list[str] = ["", "==== 汇总 ===="]
-    if pipeline.library_scanned:
-        scan = pipeline.input_scan
-        library = pipeline.library
+    if pipeline.library.films or pipeline.input_scan.files:
         lines.append(
-            f"本地文件：待整理 {len(scan.files)} 个；"
-            f"媒体库 {library.films} 部 / {library.actress_count} 位演员"
+            f"本地文件：待整理 {len(pipeline.input_scan.files)} 个；"
+            f"媒体库 {pipeline.library.films} 部 / {pipeline.library.actress_count} 位演员"
         )
-
-    if pipeline.scrape is not None:
-        scrape = pipeline.scrape
-        if scrape.skipped:
-            lines.append(f"刮削整理：{scrape.skipped}")
-        else:
-            lines.append(f"刮削整理：完成 {scrape.processed} 个，失败 {len(scrape.failed)} 个")
+    if pipeline.scrape_report is not None and pipeline.scrape_report.pending:
+        scrape = pipeline.scrape_report
+        lines.append(
+            f"刮削归档：完成 {scrape.processed} 个，失败 {len(scrape.failed)} 个，"
+            f"跳过 {len(scrape.skipped)} 个"
+        )
     if pipeline.persons:
         with_image = sum(1 for person in pipeline.persons if person.has_image)
         lines.append(f"媒体库人员：{len(pipeline.persons)} 人，其中 {with_image} 人有头像")
     if pipeline.inventory is not None:
-        inventory = pipeline.inventory
-        line = f"头像：{inventory.summary()}"
-        if pipeline.gfriends is not None and pipeline.gfriends.executed:
-            line += f"；本次导入 {pipeline.gfriends.imported} 枚"
+        line = f"头像：{pipeline.inventory.summary()}"
+        if pipeline.avatar_report is not None and not pipeline.settings.dry_run:
+            line += (
+                f"；本次下载 {pipeline.avatar_report.downloaded} 枚，"
+                f"上传 {pipeline.avatar_report.uploaded} 枚"
+            )
         lines.append(line)
 
     total = sum(stage.duration for stage in result.stages)

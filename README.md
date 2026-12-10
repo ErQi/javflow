@@ -1,140 +1,145 @@
 # JavFlow
 
-把 [JavSP](https://github.com/Yuukiy/JavSP)（影片刮削整理）与
-[Gfriends Inputer](https://github.com/gfriends/gfriends-inputer)（演员头像下载导入）
-串成一条**无人值守流水线**：
+自包含的影片刮削、翻译、归档与演员头像补全工具。**不依赖任何外部 exe**：
+番号识别、元数据抓取、标题/简介翻译、封面裁剪、NFO 生成、头像下载与 Emby 导入都在本程序内完成。
 
-> 启动即执行 → 先盘点本地影片文件并刮削整理 → 刷新媒体库 → 再盘点本地头像并补全 → 输出汇总后自动退出。
-
-全程不需要任何确认、不等待按键。双击 `javflow.exe` 或 `启动.bat` 即可，窗口在结束时自动关闭。
+> 启动即执行 → 盘点本地文件 → 刮削翻译归档 → 刷新媒体库 → 补全演员头像 → 汇总退出。全程无需确认。
 
 ## 功能
 
 | 阶段 | 做什么 |
 | --- | --- |
-| `files` | 盘点待处理目录的影片文件；统计媒体库影片数与演员，识别缺失/孤立 NFO |
-| `scrape` | 生成非交互 JavSP 配置并整理影片；单部失败不影响其余，失败文件移入 `#整理失败/` |
-| `refresh` | 触发 Emby 扫描并等待完成，拉取媒体库人员与头像状态 |
-| `avatars` | 盘点 `Avatar/`、`image/` 缓存与仓库索引；把本地已有头像直传 Emby；再调用 Gfriends 下载补全 |
+| `files` | 扫描待处理目录；统计媒体库影片与演员；识别缺失/孤立的 NFO |
+| `scrape` | 从文件名识别番号 → JavDB/JAV321 抓取元数据 → 翻译标题与简介 → 下载封面 → 生成 NFO、`poster.jpg`、`fanart.jpg` → 归档文件名与目录 |
+| `refresh` | 触发 Emby 扫描并等待完成，拉取人员与头像状态 |
+| `avatars` | 盘点 `Avatar/`、下载缓存与 Gfriends 仓库索引 → 下载并按 2:3 裁剪 → 上传 Emby |
 
-运行中会实时显示上游进度（正在下载/导入的演员、JavSP 整理百分比与已用秒数），
-不会出现“卡住不动”的观感；完整输出仍写入日志文件。
+## 环境
 
-重复运行是安全的：待处理目录为空时跳过刮削，Emby 已是最新时刷新很快返回，头像按增量处理。
-
-## 环境要求
-
-- Windows 10/11，Python 3.11+（仅源码运行需要；`dist/javflow.exe` 自带运行时）
-- 上游两个程序及其配置放在本项目**上一级目录**（推荐布局）：
-
-```
-G:\电影\
-├─ JavSP-1.8.2-windows-x64\              # JavSP.exe + config.yml
-├─ Gfriends-Inputer-Windows-v3.04\       # "Gfriends Inputer.exe" + config.ini
-└─ jav\                                  # 本项目
-   ├─ dist\javflow.exe                   # 打包产物（也可双击根目录的 启动.bat）
-   └─ …
-```
-
-设计与实现细节见 [doc/2026-11-30/javflow.md](doc/2026-11-30/javflow.md)。
-
-- Emby 4.x（已在 4.10.2 验证），`config.ini` 中填好 `Host_Url` 与 `Host_API`
+- Windows 10/11，Python 3.11+
+- 依赖：`Pillow`（`pip install -r requirements.txt` 或 `pip install Pillow`）
+- Emby 4.x（可选；只用刮削可不配）
+- 网络：需要能访问 JavDB / JAV321 / Google 翻译 / 头像仓库；国内网络请配本地代理
 
 ## 快速开始
 
-### 1. 配置上游（只需一次）
+1. 复制配置并填写：
 
-- **JavSP**：在 `config.yml` 里设置 `scanner.input_directory`（待处理目录）与
-  `summarizer.path.output_folder_pattern`（整理到哪个媒体库）。本工具会自动读取这两项，
-  并生成一份关闭人工核对、关闭交互、关闭自动更新的临时配置，**不修改你的原文件**。
-- **Gfriends Inputer**：填好媒体服务器地址与 API 密钥，先手动运行一次生成
-  `Getter/Filetree.json` 仓库索引（之后本工具会复用它）。
-
-### 2. 运行
-
-双击：
-
-```
-启动.bat
+```powershell
+copy config.example.toml config.toml
+notepad config.toml
 ```
 
-或命令行：
+必填项：
+
+```toml
+[paths]
+input_dir   = 'G:\电影\待处理'
+library_dir = 'G:\电影\小电影'
+
+[network]
+proxy = 'http://127.0.0.1:7890'   # 留空则直连
+
+[emby]
+host    = 'http://localhost:8096/'
+api_key = '你的 Emby API Key'
+```
+
+2. 运行：
 
 ```powershell
 python -m javflow                 # 全流程
-python -m javflow --dry-run       # 只盘点，不运行上游、不改动文件
-python -m javflow --steps files,avatars
+python -m javflow --dry-run       # 只盘点，不联网、不改文件
+python -m javflow --steps files,scrape
 python -m javflow --verbose
 python -m javflow --version
 ```
 
-打包：
+3. 打包 / 双击：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1
-# 产物：dist\javflow.exe
+powershell -ExecutionPolicy Bypass -File .\build.ps1   # 生成 dist\javflow.exe
+.\启动.bat                                            # 优先用 exe，其次用 python
 ```
 
-## 配置（可选）
+## 配置说明
 
-不填也能用：程序会在自身目录、上一级、上两级查找上游程序，并从它们各自的配置里读取
-待处理目录、媒体库目录与 Emby 连接信息。需要覆盖时，把 `config.example.toml` 复制为
-`config.toml` 再取消注释即可（该文件已被 `.gitignore` 忽略，可安全填写本机路径与密钥）。
+| 段 | 键 | 说明 |
+| --- | --- | --- |
+| `paths` | `input_dir` / `library_dir` | 待处理目录 / 媒体库根目录 |
+| `network` | `proxy` | 本地 HTTP 代理（Clash/V2Ray 的 HTTP 入口）；留空直连 |
+| | `timeout` / `retries` / `interval` | 超时、429/5xx 重试次数、请求最小间隔（秒） |
+| `scraper` | `sites` | 站点顺序，默认 `["javdb","jav321"]`（javdb 标题/封面/演员/类型，jav321 简介） |
+| | `min_size_mb` | 小于该大小的文件不当作影片 |
+| `translate` | `engine` | `google`（免费）/ `openai`（OpenAI 兼容）/ `none` |
+| | `target` | 目标语言，默认 `zh-CN` |
+| | `openai_url` / `openai_api_key` / `openai_model` | `engine=openai` 时使用（DeepSeek 等） |
+| `organize` | `folder_pattern` | 目录模板，变量：`{actress}` `{num}` `{title}` `{original_title}` `{maker}` `{series}` `{date}` `{year}` |
+| | `max_title` | 标题截断长度 |
+| | `crop_bias` | 封面裁 2:3 时保留的纵向位置（0 顶部、1 底部，默认 0.45） |
+| `emby` | `host` / `api_key` / `refresh_timeout` | Emby 地址、密钥、扫描等待超时 |
+| `avatars` | `local_dir` / `cache_dir` | 自定义头像目录 / 下载缓存目录 |
+| | `repository` | Gfriends 仓库地址（默认官方 master） |
+| | `prefer_ai` | 优先使用仓库里的 AI 放大版本 |
+| `pipeline` | `steps` / `log_dir` | 默认阶段 / 日志目录 |
 
-## 工作细节
+## 刮削与字段来源
 
-### 为什么需要“本地头像直传”
+| 字段 | 来源 |
+| --- | --- |
+| 番号 | 文件名识别（支持 `ABP-123`、`abp123`、`FC2-1234567`、`118abp00123`、`[组名]SSIS-001ch` 等） |
+| 标题（中文） | JavDB 中文标题；缺失时翻译日文标题 |
+| 原始标题 | JavDB origin-title / JAV321 标题 |
+| 简介 | JAV321 作品说明，翻译为目标语言 |
+| 封面 | JavDB `video-cover`，失败时用 JAV321 的 DMM 封面 |
+| 演员 / 类型 / 日期 / 片商 / 系列 / 时长 / 评分 | JavDB 详情页 |
+| NFO / 海报 | 本地生成：`movie.nfo`、`poster.jpg`（2:3 裁剪）、`fanart.jpg`（原图） |
 
-Gfriends Inputer 在 `OverWrite=2`（增量）下只导入**本轮新下载**的头像；`image/` 里已经存在、
-但 Emby 中缺头像的演员不会被再次导入。本工具因此增加一步：对 `Avatar/` 或 `image/` 中有文件、
-Emby 中确实没有头像的演员，按上游同样的接口直接上传，然后再交给 Gfriends 处理仓库下载与更新。
-已有头像不会被覆盖；仓库下载、选图与 AI 裁剪仍由 Gfriends 负责。
+抓取失败或缺少标题/封面时不移动文件，计入失败并在汇总中列出。
 
-### 失败隔离
+## 头像
 
-JavSP 打包版在任一部影片整理失败时会中断整批。批量执行后若仍有文件未完成，本工具会逐个文件
-单独重试；仍失败的移入 `#整理失败/`（该目录与 `_javflow_stage/` 都会被扫描忽略，不会重复处理）。
-确认失败原因后把文件移回待处理目录即可重试。
+- 来源优先级：`Avatar/<演员名>.jpg`（自己收集）→ `cache_dir` 缓存 → Gfriends 仓库。
+- 只处理媒体库 NFO 中出现的演员，不会处理无关人员。
+- 下载后统一裁剪为 2:3 再上传；上传成功后 Emby 立即生效。
+- 仓库索引 `Filetree.json` 缓存 7 天，过期自动更新；仓库不可用时用旧缓存。
 
-### 退出码
+## 代理与反爬
+
+- 所有请求（站点、封面、翻译、头像）都走 `network.proxy`；
+- 请求间至少间隔 `network.interval` 秒，429/5xx 指数退避重试（上限 30 秒）；
+- 使用桌面浏览器 UA 与 `Accept-Language`；失败只影响单部影片/单张头像，不会中断整批。
+
+## 退出码与日志
 
 | 退出码 | 含义 |
 | --- | --- |
-| 0 | 全部成功或无需处理（可能有警告） |
-| 1 | 有阶段失败（如刮削全部失败、Emby 不可达、头像补全超时） |
-| 2 | 配置/环境错误（找不到上游程序、配置缺失等） |
-
-每次运行都会写日志与结果文件：
+| 0 | 成功或无需处理（可能有警告） |
+| 1 | 有阶段失败（刮削全部失败、Emby 不可达、头像全部失败等） |
+| 2 | 配置错误（缺 config.toml、目录不存在、缺 Emby 密钥等） |
 
 ```
-logs/javflow-<时间戳>.log            # 完整过程与上游输出
+logs/javflow-<时间戳>.log            # 完整过程
 logs/javflow-<时间戳>/summary.json   # 阶段状态与指标
 logs/javflow-<时间戳>/files.json     # 待整理清单与媒体库统计
+logs/javflow-<时间戳>/scrape.json    # 本次刮削成功/跳过/失败明细
 logs/javflow-<时间戳>/avatars.json   # 演员头像状态明细
 ```
 
 ## 常见问题
 
-- **整理行为异常，或提示检测到 `override.yml`**：JavSP 1.8.3 会把命令行参数写进自身目录的
-  `override.yml`（GBK 编码，中文路径下会启动失败），本工具不传 `-i` 且只通过配置传入目录。
-  若该文件是旧版本留下的，删掉即可。
-- **`Emby 无此人`**：影片在本地有 NFO，但 Emby 尚未识别该影片/演员。刷新媒体库后仍存在时，
-  通常是该影片目录未被 Emby 扫描（检查媒体库路径与文件命名）。
-- **头像补全很慢**：Gfriends 的 `Get_Intro=1` 会逐位访问外部站点，`Size_Fix=3` 会本地跑人脸裁剪，
-  都可以在它的 `config.ini` 里调整；本工具不改动该配置。
-- **`logs/` 越来越大**：日志按运行次数累积，手动清理即可。
+- **某部影片抓不到**：站点未收录或改版；日志里会写明“所有站点均未获取到影片信息”。可换 `sites` 顺序或先手动确认番号。
+- **标题/简介没翻译**：`translate.engine = "none"` 或 Google 接口不可达（看日志）；可改用 `openai`。
+- **封面被裁掉人脸**：调整 `organize.crop_bias`（0.35~0.5 之间）。
+- **头像补不上**：先确认该演员在 Emby 中存在（`Emby 无此人` 表示影片/演员尚未入库）；再确认仓库收录（`无来源` 表示本地与仓库都没有）。
+- **Emby 刷新很慢**：调大 `emby.refresh_timeout`，或暂时只跑 `--steps files,scrape`。
 
-## 边界
+## 与 0.1.x 的区别
 
-- 只编排上游能力，不重新实现站点爬取、头像仓库下载与裁剪。
-- 不修改上游配置文件，不做删库、去重、改名等破坏性操作。
-- 不支持按演员白名单过滤（上游 `/Persons` 接口全量返回），只做盘点与增量补全。
+0.1.x 是“编排器”：调用外部的 `JavSP.exe` 与 `Gfriends Inputer.exe`。
+0.2.0 起改为**自包含实现**：删除了子进程调用、exe 自动发现与上游配置兼容层，刮削、翻译、归档、头像全部在本项目内完成。
 
-## 许可与致谢
+## 许可
 
-本项目代码以 [MIT](LICENSE) 许可发布。它调用（但不包含、不修改）以下上游程序，使用时请遵守其各自许可：
-
-- [JavSP](https://github.com/Yuukiy/JavSP) — GPL-3.0
-- [Gfriends Inputer](https://github.com/gfriends/gfriends-inputer) — MIT，数据来自 [gfriends](https://github.com/gfriends/gfriends)
-
+本项目代码以 [MIT](LICENSE) 发布。头像数据来自 [Gfriends](https://github.com/gfriends/gfriends)（MIT）；站点内容版权归各自权利人所有。
 仅供技术交流与个人媒体库管理使用，请遵守所在地法律法规，使用后果自负。

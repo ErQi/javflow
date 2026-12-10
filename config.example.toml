@@ -1,37 +1,56 @@
-# JavFlow 可选配置示例
-#
-# 不填也能用：默认会在项目目录（打包后为 exe 所在目录）及其上两级目录里
-# 自动查找 JavSP-*\\JavSP.exe 与 Gfriends-Inputer-*\\Gfriends Inputer.exe，
-# 并从两者各自的配置文件中读取待处理目录、媒体库目录与 Emby 连接信息。
-#
-# 需要覆盖时，把本文件复制为 config.toml 并取消对应注释。
-# 相对路径以本文件所在目录为基准。
+# JavFlow 配置（复制为 config.toml 后修改）
+# 说明：路径用单引号，避免反斜杠转义。
 
 [paths]
-# 待处理影片目录（默认取 JavSP config.yml 的 scanner.input_directory）
-# input_dir = "G:\\电影\\待处理"
-# 媒体库根目录（默认由 JavSP 的 output_folder_pattern 推导）
-# library_dir = "G:\\电影\\小电影"
+# 待处理影片目录
+input_dir = 'G:\电影\待处理'
+# 媒体库根目录（整理后的影片、封面、NFO 放在这里）
+library_dir = 'G:\电影\小电影'
 
-[javsp]
-# exe = "..\\JavSP-1.8.2-windows-x64\\JavSP.exe"
-# config = "..\\JavSP-1.8.2-windows-x64\\config.yml"
-# 单次刮削的整体超时（秒），超时会终止整个进程树
-# timeout = 3600
+[network]
+# 本地代理（Clash / V2Ray 的 HTTP 入口）；留空则直连
+proxy = 'http://127.0.0.1:7890'
+timeout = 20
+# 失败重试次数（429/5xx/网络错误）
+retries = 2
+# 相邻请求最小间隔（秒），避免触发站点风控
+interval = 1.2
 
-[gfriends]
-# exe = "..\\Gfriends-Inputer-Windows-v3.04\\Gfriends Inputer.exe"
-# timeout = 1800
+[scraper]
+# 站点顺序：javdb 提供标题/封面/演员/类型，jav321 提供作品简介
+sites = ["javdb", "jav321"]
+# 小于该大小的文件不作为影片处理
+min_size_mb = 100
+
+[translate]
+# google = 免费接口；openai = OpenAI 兼容接口（DeepSeek 等）；none = 不翻译
+engine = "google"
+target = "zh-CN"
+# engine = "openai" 时填写：
+# openai_url = "https://api.deepseek.com/chat/completions"
+# openai_api_key = ""
+# openai_model = "deepseek-chat"
+
+[organize]
+# 支持变量：{actress} {num} {title} {original_title} {maker} {series} {date} {year}
+folder_pattern = '{actress}\[{num}] {title}'
+max_title = 80
+# 封面裁成 2:3 时保留的纵向位置（0 顶部、1 底部）
+crop_bias = 0.45
 
 [emby]
-# 默认从 Gfriends 的 config.ini 读取；如需覆盖：
-# host = "http://localhost:8096/"
-# api_key = ""
-# 等待媒体库扫描完成的超时与宽限（秒）
-# refresh_timeout = 300
-# refresh_grace = 30
+host = "http://localhost:8096/"
+api_key = ""
+
+[avatars]
+# 自己收集的头像（jpg），优先于仓库
+local_dir = "Avatar"
+# 下载缓存
+cache_dir = ".cache/avatars"
+repository = "https://raw.githubusercontent.com/gfriends/gfriends/master/"
+# 优先使用仓库中的 AI 放大版本
+prefer_ai = false
 
 [pipeline]
-# 默认全流程；只跑部分阶段时改成子集
-# steps = ["files", "scrape", "refresh", "avatars"]
-# log_dir = "logs"
+steps = ["files", "scrape", "refresh", "avatars"]
+log_dir = "logs"

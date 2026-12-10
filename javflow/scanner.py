@@ -1,4 +1,4 @@
-"""本地影片文件与媒体库盘点（与 JavSP 的扫描规则保持一致）。"""
+"""本地文件与媒体库盘点。"""
 
 from __future__ import annotations
 
@@ -8,15 +8,20 @@ import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass, field
 from pathlib import Path
 
-#: 失败隔离使用的目录名，既被自身扫描排除，也被写进 JavSP 的忽略规则
+#: 失败/临时目录，扫描时忽略（兼容旧版本留下的目录）
 STAGE_DIRNAME = "_javflow_stage"
 FAILED_DIRNAME = "#整理失败"
+
+VIDEO_EXTENSIONS = (
+    ".3gp", ".avi", ".f4v", ".flv", ".iso", ".m2ts", ".m4v", ".mkv", ".mov",
+    ".mp4", ".mpeg", ".mpg", ".rm", ".rmvb", ".strm", ".ts", ".vob", ".webm", ".wmv",
+)
+DEFAULT_IGNORED = (r"^\.", r"^#recycle$", r"^#不要扫描$")
+DEFAULT_MIN_SIZE = 100 * 1024 * 1024
 
 
 @dataclass(frozen=True)
 class MediaFile:
-    """待整理的影片文件。"""
-
     path: Path
     size: int
     mtime: float
@@ -24,8 +29,6 @@ class MediaFile:
 
 @dataclass
 class InputScan:
-    """待处理目录的扫描结果。"""
-
     files: list[MediaFile] = field(default_factory=list)
     skipped_small: int = 0
     skipped_nfo_dirs: int = 0
@@ -37,8 +40,6 @@ class InputScan:
 
 @dataclass
 class LibraryStats:
-    """媒体库盘点结果。"""
-
     films: int = 0
     actresses: dict[str, int] = field(default_factory=dict)
     missing_nfo_dirs: int = 0
@@ -52,9 +53,8 @@ class LibraryStats:
         return len(self.actresses)
 
 
-def _compile_ignored(patterns: tuple[str, ...], extra: tuple[str, ...]) -> re.Pattern[str]:
-    merged = [*patterns, *(re.escape(name) for name in extra if name)]
-    return re.compile("|".join(merged)) if merged else re.compile(r"(?!x)x")
+def _compile_ignored(patterns: tuple[str, ...]) -> re.Pattern[str]:
+    return re.compile("|".join(patterns)) if patterns else re.compile(r"(?!x)x")
 
 
 def _has_nfo(directory: Path) -> bool:
@@ -68,16 +68,21 @@ def _has_nfo(directory: Path) -> bool:
 def scan_input(
     root: Path,
     *,
-    extensions: tuple[str, ...],
-    minimum_size: int,
-    ignored_patterns: tuple[str, ...] = (),
+    extensions: tuple[str, ...] = VIDEO_EXTENSIONS,
+    minimum_size: int = DEFAULT_MIN_SIZE,
+    ignored_patterns: tuple[str, ...] = DEFAULT_IGNORED,
     skip_nfo_dir: bool = True,
-    extra_ignored: tuple[str, ...] = (STAGE_DIRNAME, FAILED_DIRNAME),
 ) -> InputScan:
-    """扫描待整理目录，规则与 JavSP ``scan_movies`` 一致。"""
+    """扫描待整理目录。"""
     result = InputScan()
-    ignored = _compile_ignored(ignored_patterns, extra_ignored)
+    patterns = tuple(ignored_patterns) + (
+        rf"^{re.escape(STAGE_DIRNAME)}$",
+        rf"^{re.escape(FAILED_DIRNAME)}$",
+    )
+    ignored = _compile_ignored(patterns)
     extensions = tuple(item.lower() for item in extensions)
+    if not root.is_dir():
+        return result
 
     for dirpath, dirnames, filenames in os.walk(root):
         for name in list(dirnames):
@@ -106,27 +111,21 @@ def scan_input(
 
 
 def parse_nfo_actresses(nfo_path: Path) -> list[str]:
-    """解析一个 NFO 中的演员名（``<actor><name>``），按出现顺序去重。"""
     tree = ElementTree.parse(nfo_path)
     names: list[str] = []
     for actor in tree.getroot().iter("actor"):
         name_node = actor.find("name")
-        if name_node is None or not name_node.text:
-            continue
-        name = name_node.text.strip()
-        if name and name not in names:
-            names.append(name)
+        if name_node is not None and name_node.text:
+            name = name_node.text.strip()
+            if name and name not in names:
+                names.append(name)
     return names
 
 
 def scan_library(root: Path, *, sample_limit: int = 10) -> LibraryStats:
-    """统计媒体库的影片数、演员出现次数，以及缺失/孤立 NFO 的目录。
-
-    只有“同时存在视频与 NFO”的目录才算一部影片；仅剩 NFO 的目录视为已删除影片的残留，
-    单独计数，且不参与演员统计（否则会把已删影片的演员算进名单）。
-    """
+    """统计媒体库影片与演员；只有“视频 + NFO”都在的目录才算一部影片。"""
     stats = LibraryStats()
-    video_suffixes = {".mp4", ".mkv", ".wmv", ".avi", ".mov", ".ts", ".m2ts", ".iso", ".rmvb", ".strm"}
+    video_suffixes = set(VIDEO_EXTENSIONS)
 
     for dirpath, _dirnames, filenames in os.walk(root):
         directory = Path(dirpath)
@@ -144,14 +143,12 @@ def scan_library(root: Path, *, sample_limit: int = 10) -> LibraryStats:
             if len(stats.orphan_nfo_samples) < sample_limit:
                 stats.orphan_nfo_samples.append(directory)
             continue
-
         if not has_video:
             continue
 
         for nfo_name in nfo_files:
-            nfo_path = directory / nfo_name
             try:
-                actresses = parse_nfo_actresses(nfo_path)
+                actresses = parse_nfo_actresses(directory / nfo_name)
             except (ElementTree.ParseError, OSError):
                 stats.bad_nfo += 1
                 continue
@@ -162,7 +159,6 @@ def scan_library(root: Path, *, sample_limit: int = 10) -> LibraryStats:
 
 
 def human_size(value: int) -> str:
-    """把字节数格式化为易读文本。"""
     size = float(value)
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if size < 1024 or unit == "TB":

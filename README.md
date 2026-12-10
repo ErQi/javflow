@@ -58,9 +58,19 @@ python -m javflow --version
 3. 打包 / 双击：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1   # 生成 dist\javflow.exe
-.\启动.bat                                            # 优先用 exe，其次用 python
+powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
+
+产物：
+
+```
+dist\JavFlow.exe                              # 单文件，可直接双击（无需 Python）
+dist\JavFlow-0.2.0-windows-x64\               # 可直接运行的目录（exe + config + 待处理/媒体库/Avatar）
+dist\JavFlow-0.2.0-windows-x64.zip            # 分发压缩包
+```
+
+把 `JavFlow-0.2.0-windows-x64` 整个目录拷到任意位置，双击 `JavFlow.exe` 即可运行；
+也可以只拷 `JavFlow.exe`，把它和 `config.toml` 放在同一目录（或上一级目录）。
 
 ## 配置说明
 

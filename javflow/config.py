@@ -180,7 +180,11 @@ def load_settings(
         refresh_timeout=int(emby_table.get("refresh_timeout", 300)),
         refresh_grace=int(emby_table.get("refresh_grace", 30)),
     )
-    parsed_steps = _parse_steps(steps, STEPS)
+
+    pipeline_table = _table(data, "pipeline")
+    log_dir = _resolve(config_base, pipeline_table.get("log_dir"), "logs")
+    steps_value = steps if steps is not None else pipeline_table.get("steps")
+    parsed_steps = _parse_steps(steps_value, STEPS)
     if ("refresh" in parsed_steps or "avatars" in parsed_steps) and (
         not emby.host or not emby.api_key
     ):
@@ -199,14 +203,13 @@ def load_settings(
 
     pipeline_table = _table(data, "pipeline")
     log_dir = _resolve(config_base, pipeline_table.get("log_dir"), "logs")
-    steps_value = steps if steps is not None else pipeline_table.get("steps")
 
     return Settings(
         base_dir=base,
         input_dir=input_dir,
         library_dir=library_dir,
         log_dir=log_dir,
-        steps=_parse_steps(steps_value, STEPS),
+        steps=parsed_steps,
         dry_run=dry_run,
         network=network,
         scraper=scraper,

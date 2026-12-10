@@ -23,6 +23,9 @@
 
 ## 快速开始
 
+> 不想装 Python：直接下载 [Releases](https://github.com/ErQi/javflow/releases) 里的
+> `JavFlow-<版本>-windows-x64.zip`，解压后双击 `JavFlow.exe` 即可。
+
 1. 复制配置并填写：
 
 ```powershell

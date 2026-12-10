@@ -29,6 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  avatars   下载/裁剪演员头像并导入 Emby\n"
             "  localize  把已有媒体库 NFO 的标题与简介汉化（原文件备份到结果目录）\n"
             "  tidy      整理已有媒体库：番号归一、演员分类合并、补全信息、清理残留目录\n"
+            "  polish    修掉抓错的简介（页头/下载区）并重抓，修正标题里的机翻错误\n"
         ),
     )
     parser.add_argument("-c", "--config", type=Path, help="config.toml 路径（默认项目根目录）")

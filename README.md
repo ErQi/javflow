@@ -14,6 +14,7 @@
 | `refresh` | 触发 Emby 扫描并等待完成，拉取人员与头像状态 |
 | `avatars` | 盘点 `Avatar/`、下载缓存与 Gfriends 仓库索引 → 下载并按 2:3 裁剪 → 上传 Emby |
 | `localize` | 把**已有媒体库** NFO 里的标题与简介汉化；已是中文跳过，原 NFO 备份到本次结果目录 |
+| `polish` | 修掉抓错的简介（页头/下载区被当成简介）并重新抓取；确实没有简介的条目清空；同时修正标题里的已知机翻错误 |
 | `tidy` | 整理**已有媒体库**：番号去掉 `-C` 等字幕后缀、演员名统一（中文/日文同名合并到同一人）、补全缺失的简介与演员、写入添加时间、归档重复影片与残留目录 |
 
 ## 环境
@@ -59,6 +60,7 @@ python -m javflow --steps files,scrape
 python -m javflow --steps localize,refresh   # 汉化已有库并刷新 Emby
 python -m javflow --steps tidy,refresh       # 整理已有库（分类合并/补全/去重/清残留）并刷新
 python -m javflow --steps tidy --dry-run     # 只看整理计划，不动文件
+python -m javflow --steps polish,refresh     # 修简介/标题并刷新 Emby
 python -m javflow --verbose
 python -m javflow --version
 ```

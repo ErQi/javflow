@@ -9,8 +9,8 @@ from pathlib import Path
 
 #: 流水线阶段（按执行顺序）
 DEFAULT_STEPS: tuple[str, ...] = ("files", "scrape", "refresh", "avatars")
-#: 全部可用阶段（localize 为存量库汉化、tidy 为存量库整理，默认不参与全流程）
-STEPS: tuple[str, ...] = (*DEFAULT_STEPS, "localize", "tidy")
+#: 全部可用阶段（localize 为存量库汉化、tidy 为存量库整理、polish 为简介与标题润色，默认不参与全流程）
+STEPS: tuple[str, ...] = (*DEFAULT_STEPS, "localize", "tidy", "polish")
 
 
 class ConfigError(RuntimeError):

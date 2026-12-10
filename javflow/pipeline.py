@@ -18,6 +18,7 @@ from .inventory import Inventory, build_inventory
 from .localize import localize
 from .models import Movie, VideoId
 from .organize import move_video, save_images, target_dir, write_nfo
+from .polish import polish
 from .progress import LiveStatus
 from .scanner import InputScan, LibraryStats, human_size, scan_input, scan_library
 from .scrapers import Scraper, scrape
@@ -101,6 +102,7 @@ _STAGE_TITLES = {
     "avatars": "头像盘点与补全",
     "localize": "存量库汉化",
     "tidy": "存量库整理",
+    "polish": "简介与标题润色",
 }
 
 _SCAN_LABELS = {
@@ -147,6 +149,7 @@ class Pipeline:
             "avatars": self._stage_avatars,
             "localize": self._stage_localize,
             "tidy": self._stage_tidy,
+            "polish": self._stage_polish,
         }
 
     # ------------------------------------------------------------ 入口
@@ -494,6 +497,74 @@ class Pipeline:
                    f"归档残留 {report.archived_orphans} 个")
         self._library_scanned = False
         return StageOutcome(name="tidy", status=stage_status, message=message, metrics=metrics)
+
+    # ------------------------------------------------------------ polish
+
+    def _stage_polish(self) -> StageOutcome:
+        library = self.settings.library_dir
+        translator = Translator(
+            self.translate_client,
+            engine=self.settings.translate.engine,
+            target=self.settings.translate.target,
+            openai_url=self.settings.translate.openai_url,
+            openai_api_key=self.settings.translate.openai_api_key,
+            openai_model=self.settings.translate.openai_model,
+        )
+        client = HttpClient(
+            proxy=self.settings.network.proxy or None,
+            timeout=self.settings.network.timeout,
+            retries=max(2, self.settings.network.retries),
+            interval=max(2.5, self.settings.network.interval),
+        )
+        status = None if self.settings.dry_run else LiveStatus("润色")
+        try:
+            report = polish(
+                library,
+                client,
+                translator,
+                backup_root=self.run_dir,
+                dry_run=self.settings.dry_run,
+                progress=(None if status is None else
+                          lambda index, total, num: status.update(f"{index}/{total} {num}")),
+            )
+        finally:
+            if status is not None:
+                status.close()
+
+        print(f"  扫描 {report.scanned} 部：抓错的简介 {report.junk_plots} 部，缺简介 {report.empty_plots} 部")
+        if not self.settings.dry_run:
+            print(f"  重抓后：补上简介 {report.fixed_plots} 部，清空无简介 {report.cleared_plots} 部，"
+                  f"修正标题 {report.fixed_titles} 部")
+            if report.backup_dir is not None:
+                print(f"  原 NFO 备份：{report.backup_dir}")
+        for name, reason in report.failed[:5]:
+            print(f"    × {name}：{reason}")
+
+        metrics = {
+            "scanned": report.scanned,
+            "junk_plots": report.junk_plots,
+            "empty_plots": report.empty_plots,
+            "fixed_plots": report.fixed_plots,
+            "cleared_plots": report.cleared_plots,
+            "fixed_titles": report.fixed_titles,
+            "failed": len(report.failed),
+        }
+        if self.settings.dry_run:
+            return StageOutcome(
+                name="polish",
+                status="skip",
+                message=f"dry-run：待处理 {report.junk_plots + report.empty_plots} 部",
+                metrics=metrics,
+            )
+        if report.failed and not (report.fixed_plots or report.cleared_plots):
+            stage_status = "fail"
+        elif report.failed:
+            stage_status = "warn"
+        else:
+            stage_status = "ok"
+        message = f"补上简介 {report.fixed_plots}，清空 {report.cleared_plots}，修正标题 {report.fixed_titles}"
+        self._library_scanned = False
+        return StageOutcome(name="polish", status=stage_status, message=message, metrics=metrics)
 
     def _scan_input(self) -> None:
         if not self._input_scanned:

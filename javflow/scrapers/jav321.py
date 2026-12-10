@@ -49,11 +49,40 @@ def _field_value(lines: list[str], label: str) -> str:
     return ""
 
 
-def _synopsis(lines: list[str]) -> str:
-    candidates = [
-        line for line in lines
-        if len(line) >= 40 and re.search(r"[。！？]", line) and "http" not in line
-    ]
+_SYNOPSIS_BLOCK = re.compile(
+    r'<div class="row"><div class="col-md-12">(.*?)</div></div>', re.S
+)
+_JUNK_HINTS = ("bittorrent", "download", "dmm", "出演者", "品番", "メーカー", "配信開始日")
+
+
+def _synopsis(html: str) -> str:
+    """作品简介：取播放器下方 ``div.row > div.col-md-12`` 的纯文本段落。
+
+    页面里同结构的块还有缩略图推荐位（内部是标签）和空块，
+    以及「标题 + 演员 + bittorrent Download dmm」的页头，都要跳过。
+    """
+    for match in _SYNOPSIS_BLOCK.finditer(html):
+        inner = match.group(1).strip()
+        if not inner or "<" in inner:
+            continue
+        text = re.sub(r"\s+", " ", strip_tags(inner)).strip()
+        if len(text) < 40 or not re.search(r"[。！？!?]", text):
+            continue
+        lowered = text.lower()
+        if any(hint in lowered for hint in _JUNK_HINTS):
+            continue
+        return text
+    return _synopsis_from_paragraphs(html)
+
+
+def _synopsis_from_paragraphs(html: str) -> str:
+    """兜底：老结构里 ``panel-body`` 下的长段落。"""
+    candidates = []
+    for match in re.finditer(r"<p[^>]*>(.*?)</p>", html, re.S):
+        text = re.sub(r"\s+", " ", strip_tags(match.group(1))).strip()
+        if len(text) >= 40 and re.search(r"[。！？!?]", text) and "http" not in text:
+            if not any(hint in text.lower() for hint in _JUNK_HINTS):
+                candidates.append(text)
     return candidates[0] if candidates else ""
 
 
@@ -81,7 +110,7 @@ def parse_detail(html: str, url: str = "") -> Movie | None:
         original_title=title,
         cover_url=cover_url,
         fanart_url=cover_url,
-        plot=_synopsis(lines),
+        plot=_synopsis(html),
         maker=_field_value(lines, "メーカー"),
         series=_field_value(lines, "シリーズ"),
     )

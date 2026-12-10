@@ -21,9 +21,21 @@ HTML = """
   <p>配信開始日</p><p>: 2020-01-02</p>
   <p>収録時間</p><p>: 120 minutes</p>
   <p>シリーズ</p><p>:</p><p>示例系列</p>
-  <p>これは作品の説明です。あらすじがここに入ります。長い文章が続きます。テスト用の文章です。</p>
 </div>
+<div class="row"><div class="col-md-12"></div></div>
+<div class="row"><div class="col-md-12"><div class="col-xs-6 col-md-3"><div class="thumbnail"><a href="/video/xxx001"><img src="x.jpg"><br>推荐位标题推荐位标题</a></div></div></div></div>
+<div class="row"><div class="col-md-12">これは作品の説明です。あらすじがここに入ります。長い文章が続きます。テスト用の文章です。</div></div>
 <div class="navbar"><a href="/genre_list">ジャンル</a><a href="/series_title_list/1">シリーズ</a></div>
+</body></html>
+"""
+
+# 没有简介的作品：页头那一行是「标题 + 演员 + bittorrent Download dmm」，不能被当成简介
+HTML_NO_SYNOPSIS = """
+<html><body>
+<h3>タイトル <small>abp-123 演员甲</small></h3>
+<div class="row"><div class="col-md-12">タイトル abp-123 演员甲 bittorrent Download dmm</div></div>
+<div class="row"><div class="col-md-12"></div></div>
+<div class="row"><div class="col-md-12"><div class="col-xs-6 col-md-3"><div class="thumbnail"><a href="/video/xxx001"><img src="x.jpg"><br>推荐位标题</a></div></div></div></div>
 </body></html>
 """
 
@@ -41,6 +53,10 @@ class Jav321ParseTest(unittest.TestCase):
         self.assertEqual(movie.duration, 120)
         self.assertIn("作品の説明", movie.plot)
         self.assertTrue(movie.cover_url.endswith("118abp00123pl.jpg"))
+
+    def test_skips_header_and_thumbnail_blocks(self) -> None:
+        movie = parse_detail(HTML_NO_SYNOPSIS, "https://www.jav321.com/video/118abp00123")
+        self.assertEqual(movie.plot, "")
 
     def test_missing_title(self) -> None:
         self.assertIsNone(parse_detail("<html><body>no title</body></html>"))

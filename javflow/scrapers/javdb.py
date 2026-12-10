@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 
 from ..http import HttpClient
 from ..models import Movie, VideoId
@@ -127,7 +128,16 @@ class JavDbScraper:
     name = "javdb"
 
     def fetch(self, client: HttpClient, video: VideoId) -> Movie | None:
-        search = client.get(f"{BASE}/search", params={"q": video.num, "f": "all"})
+        search = None
+        for attempt in (1, 2):
+            search = client.get(f"{BASE}/search", params={"q": video.num, "f": "all"})
+            if not _login_wall(search.text):
+                break
+            if attempt == 1:
+                logger.warning("JavDB 触发风控要求登录，20 秒后重试：%s", video.num)
+                time.sleep(20)
+        if search is None or _login_wall(search.text):
+            return None
         detail_url = _find_detail_url(search.text, video.num)
         if not detail_url:
             return None
@@ -136,6 +146,13 @@ class JavDbScraper:
         if movie and not movie.num:
             movie.num = video.num
         return movie
+
+
+def _login_wall(html: str) -> bool:
+    """JavDB 请求过频时会返回登录页而不是搜索结果。"""
+    if 'class="box"' in html:
+        return False
+    return "登入" in html[:4000] or "/login" in html[:4000]
 
 
 def _find_detail_url(html: str, num: str) -> str | None:

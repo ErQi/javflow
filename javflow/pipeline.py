@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -22,6 +23,15 @@ from .scanner import InputScan, LibraryStats, human_size, scan_input, scan_libra
 from .scrapers import Scraper, scrape
 from .scrapers.jav321 import Jav321Scraper
 from .scrapers.javdb import JavDbScraper
+from .tidy import (
+    apply_plan,
+    build_plan,
+    folder_actress,
+    harvest_casts,
+    load_cached_cast,
+    orphan_dirs,
+    scan_films,
+)
 from .translate import Translator, needs_translation
 
 
@@ -90,6 +100,7 @@ _STAGE_TITLES = {
     "refresh": "刷新媒体库（Emby）",
     "avatars": "头像盘点与补全",
     "localize": "存量库汉化",
+    "tidy": "存量库整理",
 }
 
 _SCAN_LABELS = {
@@ -135,6 +146,7 @@ class Pipeline:
             "refresh": self._stage_refresh,
             "avatars": self._stage_avatars,
             "localize": self._stage_localize,
+            "tidy": self._stage_tidy,
         }
 
     # ------------------------------------------------------------ 入口
@@ -318,6 +330,170 @@ class Pipeline:
             stage_status = "ok"
         message = f"标题 {report.translated_titles} / 简介 {report.translated_plots}，失败 {report.failed}"
         return StageOutcome(name="localize", status=stage_status, message=message, metrics=metrics)
+
+    # ------------------------------------------------------------ tidy
+
+    def _stage_tidy(self) -> StageOutcome:
+        library = self.settings.library_dir
+        films = scan_films(library)
+        if not films:
+            return StageOutcome(name="tidy", status="skip", message="媒体库没有可整理的影片")
+        orphans = orphan_dirs(library, films)
+
+        cache_dir = self.settings.base_dir / ".cache" / "jav321"
+        casts: dict[str, dict] = {}
+        for film in films:
+            if film.num and film.num not in casts:
+                cached = load_cached_cast(cache_dir, film.num)
+                if cached is not None:
+                    casts[film.num] = cached
+        numbers = {film.num for film in films if film.num}
+        missing = sorted(numbers - casts.keys())
+        if missing and self.settings.dry_run:
+            print(f"  dry-run：{len(missing)} 个番号缺演员缓存，未联网抓取")
+        elif missing:
+            print(f"  抓取演员信息：{len(missing)} 个番号（JAV321）")
+            client = HttpClient(
+                proxy=self.settings.network.proxy or None,
+                timeout=self.settings.network.timeout,
+                retries=max(3, self.settings.network.retries),
+                interval=max(3.0, self.settings.network.interval),
+            )
+            status = LiveStatus("演员")
+            try:
+                casts.update(harvest_casts(
+                    films,
+                    client,
+                    cache_dir,
+                    progress=lambda index, total, num: status.update(f"{index}/{total} {num}")
+                    if index % 10 == 0 or index == total
+                    else None,
+                ))
+            finally:
+                status.close()
+
+        translator = Translator(
+            self.translate_client,
+            engine=self.settings.translate.engine,
+            target=self.settings.translate.target,
+            openai_url=self.settings.translate.openai_url,
+            openai_api_key=self.settings.translate.openai_api_key,
+            openai_model=self.settings.translate.openai_model,
+        )
+        plan = build_plan(
+            library,
+            films,
+            casts,
+            translator,
+            max_title=self.settings.organize.max_title,
+            translate=self.settings.translate.engine != "none" and not self.settings.dry_run,
+        )
+
+        before_dirs = len({film.parent for film in films})
+        after_dirs = len({folder_actress(item.actresses) for item in plan.films if item.num})
+        before_names = {name for film in films for name in film.actresses}
+        after_names = {name for item in plan.films for name in item.actresses}
+        found = sum(1 for cast in casts.values() if cast.get("found"))
+        reasons: dict[str, int] = {}
+        for item in plan.films:
+            for reason in item.reasons:
+                reasons[reason] = reasons.get(reason, 0) + 1
+
+        print(f"  影片 {len(films)} 部；演员信息命中 {found}/{len(numbers)} 个番号")
+        print(f"  待移动 {len(plan.moves)} 部；待重写 NFO {len(plan.rewrites)} 部；"
+              f"重复影片 {len(plan.duplicates)} 部；残留目录 {len(orphans)} 个")
+        print(f"  演员：{len(before_names)} → {len(after_names)} 位；"
+              f"演员目录：{before_dirs} → {after_dirs}")
+        if reasons:
+            ordered = sorted(reasons.items(), key=lambda item: -item[1])
+            print("  处理原因：" + "，".join(f"{name} {count}" for name, count in ordered))
+
+        metrics = {
+            "films": len(films),
+            "cast_found": found,
+            "cast_missing": len(numbers) - found,
+            "moves": len(plan.moves),
+            "rewrites": len(plan.rewrites),
+            "duplicates": len(plan.duplicates),
+            "orphans": len(orphans),
+            "actress_dirs_before": before_dirs,
+            "actress_dirs_after": after_dirs,
+        }
+
+        if self.settings.dry_run:
+            self.run_dir.mkdir(parents=True, exist_ok=True)
+            plan_file = self.run_dir / "tidy-plan.json"
+            plan_file.write_text(
+                json.dumps(
+                    [
+                        {
+                            "from": item.film.rel,
+                            "to": str(item.target.relative_to(library)),
+                            "num": item.num,
+                            "actresses": item.actresses,
+                            "title": item.title,
+                            "reasons": item.reasons,
+                        }
+                        for item in plan.films
+                        if item.target is not None
+                    ],
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            for item in plan.moves[:10]:
+                print(f"    {item.film.rel[:60]} → {item.target.relative_to(library)}")
+            print(f"  整理计划：{plan_file}")
+            return StageOutcome(
+                name="tidy",
+                status="skip",
+                message=f"dry-run：待移动 {len(plan.moves)} 部，待重写 {len(plan.rewrites)} 部",
+                metrics=metrics,
+            )
+
+        archive_root = library.parent / f"{library.name}_清理备份"
+        status = LiveStatus("整理")
+        try:
+            report = apply_plan(
+                plan,
+                library,
+                backup_root=self.run_dir,
+                archive_root=archive_root,
+                progress=lambda index, total, name: status.update(f"{index}/{total} {name}")
+                if index % 10 == 0 or index == total
+                else None,
+            )
+        finally:
+            status.close()
+
+        manifest = self.run_dir / "tidy-manifest.json"
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(
+            json.dumps({"metrics": metrics, "moves": report.manifest}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        print(f"  完成：移动 {report.renamed} 部，合并 {report.merged} 部，重写 NFO {report.nfo_written} 部")
+        print(f"  归档：重复 {report.archived_duplicates} 部，残留目录 {report.archived_orphans} 个"
+              f" → {report.archive_dir}")
+        if report.backup_dir is not None:
+            print(f"  原 NFO 备份：{report.backup_dir}")
+        for name, reason in report.failed[:5]:
+            print(f"    × {name[:40]}：{reason}")
+
+        metrics.update({
+            "renamed": report.renamed,
+            "merged": report.merged,
+            "nfo_written": report.nfo_written,
+            "archived_duplicates": report.archived_duplicates,
+            "archived_orphans": report.archived_orphans,
+            "failed": len(report.failed),
+        })
+        stage_status = "warn" if report.failed else "ok"
+        message = (f"移动 {report.renamed + report.merged} 部，目录 {before_dirs} → {after_dirs}，"
+                   f"归档残留 {report.archived_orphans} 个")
+        self._library_scanned = False
+        return StageOutcome(name="tidy", status=stage_status, message=message, metrics=metrics)
 
     def _scan_input(self) -> None:
         if not self._input_scanned:

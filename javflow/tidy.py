@@ -81,6 +81,14 @@ class LibraryFilm:
         return sum(path.stat().st_size for path in self.videos)
 
     @property
+    def added_time(self) -> float:
+        """添加时间：取视频文件最早的创建时间（Emby 的 DateCreated 来源）。"""
+        try:
+            return min(path.stat().st_ctime for path in self.videos)
+        except OSError:
+            return self.created
+
+    @property
     def actresses(self) -> list[str]:
         return list(self.nfo.actors) if self.nfo else []
 
@@ -331,7 +339,9 @@ def build_plan(
             reasons.append("标题修正")
         if plot and not (film.nfo.plot if film.nfo else ""):
             reasons.append("补简介")
-        if not (film.nfo and film.nfo.dateadded):
+        if not (film.nfo and film.nfo.dateadded) or (
+            film.nfo and film.nfo.dateadded != _format_added(film)
+        ):
             reasons.append("补添加时间")
 
         folder_name = f"[{film.num}] {safe_component(title, max_title)}" if title else f"[{film.num}]"
@@ -379,7 +389,7 @@ def render_nfo(plan: FilmPlan) -> bytes:
         _set_text(root, "plot", plan.plot)
     _set_uniqueid(root, plan.num)
     _replace_actors(root, plan.actresses)
-    _set_text(root, "dateadded", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(plan.film.created)))
+    _set_text(root, "dateadded", _format_added(plan.film))
     if created:
         ElementTree.SubElement(root, "mpaa").text = "NC-17"
         for actress in plan.actresses:
@@ -422,6 +432,10 @@ def _element(tag: str, text: str) -> ElementTree.Element:
     node = ElementTree.Element(tag)
     node.text = text
     return node
+
+
+def _format_added(film: LibraryFilm) -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(film.added_time))
 
 
 def _fetch_one(scraper, client: HttpClient, num: str, retry_pause: float) -> dict | None:

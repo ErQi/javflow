@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -91,9 +92,12 @@ class PlanTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             library = Path(tmp) / "库"
             folder = library / "演员A" / "[ABC-123] 标题"
+            folder.mkdir(parents=True)
+            video = folder / "ABC-123.mp4"
+            video.write_bytes(b"x")
+            added = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(video.stat().st_ctime))
             write_nfo(folder, title="ABC-123 标题", plot="简介", actors=["演员A"], num="ABC-123",
-                      dateadded="2024-01-01 00:00:00")
-            (folder / "ABC-123.mp4").write_bytes(b"x")
+                      dateadded=added)
 
             films = scan_films(library)
             casts = {"ABC-123": {"num": "ABC-123", "found": True, "actresses": ["演员A"],

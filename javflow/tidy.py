@@ -314,16 +314,19 @@ def build_plan(
 
         title_old = _clean_title(film.nfo.title if film.nfo else film.folder.name)
         title = title_old
-        if not title or (translate and needs_translation(title)):
+        # 标题里的演员名常带假名，判断是否需要翻译时先剔掉，否则会反复重译
+        check_text = title_old
+        for actress in (film.actresses or []):
+            if actress:
+                check_text = check_text.replace(actress, "")
+        if not title or (translate and needs_translation(check_text)):
             candidate = (cast.get("title") if found else "") or (film.nfo.original_title if film.nfo else "")
             if candidate:
-                title = translator.translate(candidate) if translate and needs_translation(candidate) else candidate
+                title = translator.translate(candidate, names=film.actresses) if translate and needs_translation(candidate) else candidate
         title = title.strip()
 
         plot = (film.nfo.plot if film.nfo else "").strip()
-        if not plot and found and cast.get("plot"):
-            raw_plot = cast["plot"]
-            plot = translator.translate(raw_plot) if translate and needs_translation(raw_plot) else raw_plot
+        # 简介由 polish / fanza 阶段负责，tidy 只用现有内容，避免把旧的缓存简介写回来
 
         reasons: list[str] = []
         if not film.num:

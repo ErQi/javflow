@@ -152,7 +152,11 @@ def _translate_title(title: str, translator: Translator, names: tuple | list = (
         return title
     match = _TITLE_PREFIX.match(title)
     prefix, body = (match.group(1), match.group(2)) if match else ("", title)
-    if not body or not needs_translation(body):
+    check = body
+    for name in names:
+        if name:
+            check = check.replace(name, "")
+    if not body or not needs_translation(check):
         return title
     translated = translator.translate(body, names=names)
     if translated == body:

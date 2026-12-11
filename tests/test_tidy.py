@@ -84,9 +84,10 @@ class PlanTest(unittest.TestCase):
             self.assertTrue(item.target is not None)
             self.assertEqual(item.target.parent.name, "かな")
             self.assertEqual(item.target.name, "[ABC-123] 中文标题")
-            self.assertEqual(item.plot, "译:日本語の説明")
+            # 简介由 polish/fanza 负责，tidy 不再从抓取缓存补简介
+            self.assertEqual(item.plot, "")
             self.assertIn("演员规范化", item.reasons)
-            self.assertIn("补简介", item.reasons)
+            self.assertNotIn("补简介", item.reasons)
 
     def test_plan_keeps_folder_when_already_canonical(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

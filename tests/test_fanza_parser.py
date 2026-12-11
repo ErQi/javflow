@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import unittest
 
 from javflow.models import VideoId
@@ -64,12 +65,19 @@ class FanzaParseTest(unittest.TestCase):
     def test_missing_ldjson(self) -> None:
         self.assertIsNone(parse_detail("<html><body>no data</body></html>"))
 
-    def test_pick_by_actress(self) -> None:
-        # mikr00018 = 新作（别的演员），1mikr00018 = 旧作（本片演员）
+    def test_pick_by_closest_date(self) -> None:
+        # 同番号两个作品：旧作 2020-01-01、新作 2025-01-01；影片 2022 年加入 → 选旧作
         client = FakeClient({"cid=mikr00018": NEW, "cid=1mikr00018": OLD})
-        movie = FanzaScraper().fetch(client, VideoId(num="MIKR-018", actresses=("女優X", "女優Y")))
+        added = datetime.datetime(2022, 6, 1).timestamp()
+        movie = FanzaScraper().fetch(client, VideoId(num="MIKR-018", added_at=added))
         self.assertEqual(movie.title, "古い作品")
         self.assertEqual(movie.sources["fanza_cid"], "1mikr00018")
+
+    def test_pick_newest_when_added_near_new(self) -> None:
+        client = FakeClient({"cid=mikr00018": NEW, "cid=1mikr00018": OLD})
+        added = datetime.datetime(2025, 7, 23).timestamp()
+        movie = FanzaScraper().fetch(client, VideoId(num="MIKR-018", added_at=added))
+        self.assertEqual(movie.title, "新しい作品")
 
     def test_fallback_to_newest(self) -> None:
         client = FakeClient({"cid=mikr00018": NEW, "cid=1mikr00018": OLD})

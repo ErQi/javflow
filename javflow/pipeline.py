@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import __version__
@@ -609,6 +609,12 @@ class Pipeline:
         translator: Translator,
         report: ScrapeReport,
     ) -> None:
+        try:
+            added = source.stat().st_ctime
+        except OSError:
+            added = 0.0
+        if added and not video.added_at:
+            video = replace(video, added_at=added)
         movie = scrape(self.client, video, scrapers)
         if movie is None:
             raise RuntimeError("所有站点均未获取到影片信息")

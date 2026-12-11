@@ -30,7 +30,7 @@ BACKUP = Path(r"G:\电影\jav\logs") / f"rebuild-{time.strftime('%Y%m%d-%H%M%S')
 WORKERS = 4
 
 
-def fetch(num: str, client: HttpClient, actresses: tuple[str, ...] = ()) -> dict:
+def fetch(num: str, client: HttpClient, actresses: tuple[str, ...] = (), added_at: float = 0.0) -> dict:
     path = CACHE / f"{num}.json"
     if path.is_file():
         try:
@@ -41,7 +41,8 @@ def fetch(num: str, client: HttpClient, actresses: tuple[str, ...] = ()) -> dict
             pass
     record = {"num": num, "source": "", "plot": "", "cid": "", "name": ""}
     try:
-        movie = FanzaScraper().fetch(client, VideoId(num=num, raw=num, actresses=actresses))
+        movie = FanzaScraper().fetch(client, VideoId(num=num, raw=num, actresses=actresses,
+                                                     added_at=added_at))
         if movie and movie.plot:
             record.update(source="fanza", plot=movie.plot, name=movie.title,
                           cid=movie.sources.get("fanza_cid", ""))
@@ -71,7 +72,11 @@ def main(apply: bool) -> int:
 
     changed = cleared = skipped = 0
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        futures = {pool.submit(fetch, film.num, client, tuple(film.actresses)): film for film in films}
+        futures = {
+            pool.submit(fetch, film.num, client, tuple(film.actresses),
+                        film.videos[0].stat().st_ctime if film.videos else 0.0): film
+            for film in films
+        }
         done = 0
         for future in as_completed(futures):
             film = futures[future]

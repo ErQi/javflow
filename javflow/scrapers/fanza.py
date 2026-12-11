@@ -6,6 +6,7 @@ DMM 现在把详情页重定向到 ``video.dmm.co.jp`` 的 SPA，普通 UA 只�
 
 from __future__ import annotations
 
+import datetime
 import json
 import logging
 import re
@@ -106,13 +107,19 @@ class FanzaScraper:
             return None
         if len(candidates) == 1:
             return candidates[0][1]
-        wanted = {_norm(name) for name in video.actresses if name}
-        if wanted:
-            scored = [(len(wanted & {_norm(name) for name in movie.actresses}), movie)
-                      for _, movie in candidates]
-            best = max(scored, key=lambda item: item[0])
-            if best[0] > 0:
-                return best[1]
+        # 同番号多个作品：优先取“发行日期离影片加入时间最近”的那个（用户默认口径），
+        # 没有加入时间时取发行时间最新的。
+        if video.added_at:
+            target = datetime.date.fromtimestamp(video.added_at)
+            dated = []
+            for _, movie in candidates:
+                try:
+                    released = datetime.date.fromisoformat(movie.release_date)
+                except (TypeError, ValueError):
+                    continue
+                dated.append((abs((released - target).days), movie))
+            if dated:
+                return min(dated, key=lambda item: item[0])[1]
         return max((movie for _, movie in candidates), key=lambda movie: movie.release_date or "")
 
 

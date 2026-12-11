@@ -14,6 +14,8 @@ class VideoId:
     kind: str = "dvd"  # dvd | fc2 | cid
     #: 已知的演员（修库时用来在“同番号多个作品”里挑对的那一个）
     actresses: tuple[str, ...] = ()
+    #: 影片加入时间（文件创建时间，时间戳），用来挑“日期最接近”的同番号作品
+    added_at: float = 0.0
 
     def __str__(self) -> str:
         return self.num

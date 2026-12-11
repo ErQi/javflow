@@ -91,10 +91,11 @@ dist\JavFlow-0.3.0-windows-x64.zip            # 分发压缩包
 | | `timeout` / `retries` / `interval` | 超时、429/5xx 重试次数、请求最小间隔（秒） |
 | `scraper` | `sites` | 站点顺序，默认 `["javdb","jav321","fanza"]`（javdb 标题/封面/演员/类型，jav321 简介，fanza 补简介与日文标题） |
 | | `min_size_mb` | 小于该大小的文件不当作影片 |
-| `translate` | `engine` | `google`（免费）/ `openai`（OpenAI 兼容）/ `none` |
+| `translate` | `engine` | `google`（免费）/ `openai`（OpenAI 兼容）/ `local`（本机 Ollama/LM Studio）/ `none` |
 | | `target` | 目标语言，默认 `zh-CN` |
 | | `interval` / `workers` | 翻译请求间隔（秒）与并发数（默认 0.4 / 3） |
 | | `openai_url` / `openai_api_key` / `openai_model` | `engine=openai` 时使用（DeepSeek 等） |
+| | `local_url` / `local_model` | `engine=local` 时使用（默认 `http://127.0.0.1:11434/v1/chat/completions` + `qwen2.5:7b`） |
 | `organize` | `folder_pattern` | 目录模板，变量：`{actress}` `{num}` `{title}` `{original_title}` `{maker}` `{series}` `{date}` `{year}` |
 | | `max_title` | 标题截断长度 |
 | | `crop_bias` | 封面裁 2:3 时保留的纵向位置（0 顶部、1 底部，默认 0.45） |
@@ -124,6 +125,21 @@ dist\JavFlow-0.3.0-windows-x64.zip            # 分发压缩包
 - 只处理媒体库 NFO 中出现的演员，不会处理无关人员。
 - 下载后统一裁剪为 2:3 再上传；上传成功后 Emby 立即生效。
 - 仓库索引 `Filetree.json` 缓存 7 天，过期自动更新；仓库不可用时用旧缓存。
+
+## 特殊用词词典与本地 AI
+
+- **内置词表**：`javflow/glossary.py` 收了常见 AV 术语（`中出し`、`パイズリ`、`エロ尻`、`インフルエンサー`…）。
+  翻译前把术语换成分好理解的中文，翻译后再按日文原文纠正机翻错误（如 `他妈的`→`想干`、`色情屁股`→`骚臀`）。
+- **演员名保护**：翻译前把人名替换成占位符、译后还原，避免 `涼森れむ` 被音译成 `Remu Suzumori`。
+- **本地 AI 翻译**：`translate.engine = "local"`，走本机 Ollama / LM Studio 的 OpenAI 兼容接口。
+- **术语挖掘**：`python tools/mine_glossary.py` 用本地模型分析库里的日文标题/简介，产出 `日文 → 中文` 词条，
+  写入 `.cache/glossary.json`，启动时自动合并进内置词表（不覆盖内置条目）。
+
+```powershell
+ollama serve
+ollama pull qwen2.5:7b
+python tools/mine_glossary.py --limit 200
+```
 
 ## 代理与反爬
 

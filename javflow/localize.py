@@ -101,8 +101,9 @@ def _process_one(
 ) -> tuple[bool, bool, bool]:
     raw = nfo_path.read_text(encoding="utf-8")
     title, plot = _read_fields(nfo_path)
-    new_title = _translate_title(title, translator)
-    new_plot = translator.translate(plot) if plot and needs_translation(plot) else plot
+    actors = _read_actors(nfo_path)
+    new_title = _translate_title(title, translator, actors)
+    new_plot = translator.translate(plot, names=actors) if plot and needs_translation(plot) else plot
 
     title_changed = new_title != title
     plot_changed = new_plot != plot
@@ -146,17 +147,31 @@ def _read_fields(nfo_path: Path) -> tuple[str, str]:
     return title, plot
 
 
-def _translate_title(title: str, translator: Translator) -> str:
+def _translate_title(title: str, translator: Translator, names: tuple | list = ()) -> str:
     if not title:
         return title
     match = _TITLE_PREFIX.match(title)
     prefix, body = (match.group(1), match.group(2)) if match else ("", title)
     if not body or not needs_translation(body):
         return title
-    translated = translator.translate(body)
+    translated = translator.translate(body, names=names)
     if translated == body:
         return title
     return f"{prefix} {translated}".strip() if prefix else translated
+
+
+def _read_actors(nfo_path: Path) -> list[str]:
+    """读取 NFO 里的演员名，翻译时原样保留。"""
+    try:
+        tree = ElementTree.parse(nfo_path)
+    except (ElementTree.ParseError, OSError):
+        return []
+    names: list[str] = []
+    for actor in tree.getroot().findall("actor"):
+        name = (actor.findtext("name") or "").strip()
+        if name and name not in names:
+            names.append(name)
+    return names
 
 
 def _replace_tag(text: str, tag: str, value: str) -> str:

@@ -40,6 +40,8 @@ class TranslateSettings:
     openai_model: str = ""
     interval: float = 0.4
     workers: int = 3
+    local_url: str = ""
+    local_model: str = ""
 
 
 @dataclass(frozen=True)
@@ -171,6 +173,8 @@ def load_settings(
         openai_model=str(translate_table.get("openai_model") or ""),
         interval=float(translate_table.get("interval", 0.4)),
         workers=max(1, int(translate_table.get("workers", 3))),
+        local_url=str(translate_table.get("local_url") or "").strip(),
+        local_model=str(translate_table.get("local_model") or "").strip(),
     )
 
     organize_table = _table(data, "organize")

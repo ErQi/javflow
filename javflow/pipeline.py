@@ -12,6 +12,7 @@ from . import __version__
 from .avatars import AvatarStore
 from .config import Settings
 from .emby import EmbyClient, EmbyError, Library, Person
+from .glossary import Glossary
 from .http import HttpClient
 from .identify import identify
 from .inventory import Inventory, build_inventory
@@ -131,6 +132,7 @@ class Pipeline:
             retries=settings.network.retries,
             interval=settings.translate.interval,
         )
+        self.glossary = Glossary.load(settings.base_dir / ".cache" / "glossary.json")
         self.input_scan = InputScan()
         self.library = LibraryStats()
         self.scrape_report: ScrapeReport | None = None
@@ -242,6 +244,9 @@ class Pipeline:
             openai_url=self.settings.translate.openai_url,
             openai_api_key=self.settings.translate.openai_api_key,
             openai_model=self.settings.translate.openai_model,
+            local_url=self.settings.translate.local_url,
+            local_model=self.settings.translate.local_model,
+            glossary=self.glossary,
         )
         status = LiveStatus("刮削")
         try:
@@ -293,6 +298,9 @@ class Pipeline:
             openai_url=self.settings.translate.openai_url,
             openai_api_key=self.settings.translate.openai_api_key,
             openai_model=self.settings.translate.openai_model,
+            local_url=self.settings.translate.local_url,
+            local_model=self.settings.translate.local_model,
+            glossary=self.glossary,
         )
         status = LiveStatus("汉化")
         try:
@@ -383,6 +391,9 @@ class Pipeline:
             openai_url=self.settings.translate.openai_url,
             openai_api_key=self.settings.translate.openai_api_key,
             openai_model=self.settings.translate.openai_model,
+            local_url=self.settings.translate.local_url,
+            local_model=self.settings.translate.local_model,
+            glossary=self.glossary,
         )
         plan = build_plan(
             library,
@@ -510,6 +521,9 @@ class Pipeline:
             openai_url=self.settings.translate.openai_url,
             openai_api_key=self.settings.translate.openai_api_key,
             openai_model=self.settings.translate.openai_model,
+            local_url=self.settings.translate.local_url,
+            local_model=self.settings.translate.local_model,
+            glossary=self.glossary,
         )
         client = HttpClient(
             proxy=self.settings.network.proxy or None,
@@ -599,9 +613,9 @@ class Pipeline:
         if movie is None:
             raise RuntimeError("所有站点均未获取到影片信息")
         if movie.title and needs_translation(movie.title):
-            movie.title = translator.translate(movie.title)
+            movie.title = translator.translate(movie.title, names=movie.actresses)
         if movie.plot and needs_translation(movie.plot):
-            movie.plot = translator.translate(movie.plot)
+            movie.plot = translator.translate(movie.plot, names=movie.actresses)
         if not movie.plot:
             self.logger.info("%s 没有简介", video.num)
 

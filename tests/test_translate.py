@@ -54,6 +54,22 @@ class TranslateTest(unittest.TestCase):
         self.assertFalse(needs_translation("中文标题"))
         self.assertTrue(needs_translation("English title"))
 
+    def test_protect_names(self) -> None:
+        client = FakeClient('[[["想要操 Zk7Qp0Qq 的色情屁股影响者", "日本語", null, null]]]')
+        translator = Translator(client, engine="google")
+        result = translator.translate("ヤリたいエロ尻インフルエンサー 涼森れむ", names=["涼森れむ"])
+        self.assertIn("涼森れむ", result)
+        self.assertNotIn("Zk7Qp", result)
+        self.assertNotIn("Remu", result)
+
+    def test_glossary_fixes_bad_terms(self) -> None:
+        client = FakeClient('[[["想要他妈的色情屁股影响者", "日本語", null, null]]]')
+        translator = Translator(client, engine="google")
+        result = translator.translate("ヤリたいエロ尻インフルエンサー", source="ヤリたいエロ尻インフルエンサー")
+        self.assertNotIn("他妈的", result)
+        self.assertIn("骚臀", result)
+        self.assertIn("网红", result)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -101,7 +101,7 @@ def polish(
 
         plot = (movie.plot or "").strip()
         if plot and needs_translation(plot):
-            plot = translator.translate(plot)
+            plot = translator.translate(plot, names=film.actresses)
         title = film.nfo.title
         fixed_title = fix_title(title, movie.title or "")
         changed_title = fixed_title != title

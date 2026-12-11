@@ -58,13 +58,16 @@ _JUNK_HINTS = ("bittorrent", "download", "dmm", "出演者", "品番", "メー�
 def _synopsis(html: str) -> str:
     """作品简介：取播放器下方 ``div.row > div.col-md-12`` 的纯文本段落。
 
-    页面里同结构的块还有缩略图推荐位（内部是标签）和空块，
+    页面里同结构的块还有缩略图推荐位（内部是 div/img/a）、空块，
     以及「标题 + 演员 + bittorrent Download dmm」的页头，都要跳过。
+    简介块里可能带一个 ``※ 配信方法…`` 的说明段落，一并去掉。
     """
     for match in _SYNOPSIS_BLOCK.finditer(html):
         inner = match.group(1).strip()
-        if not inner or "<" in inner:
+        if not inner:
             continue
+        # 简介后面往往跟着「※ 配信方法…」说明和「特集」推荐区，截到第一个结构标签为止
+        inner = re.split(r'<h2|<ul|<div|<table|<script|<!--|<p class="mg-t6', inner, maxsplit=1)[0]
         text = re.sub(r"\s+", " ", strip_tags(inner)).strip()
         if len(text) < 40 or not re.search(r"[。！？!?]", text):
             continue
@@ -72,18 +75,7 @@ def _synopsis(html: str) -> str:
         if any(hint in lowered for hint in _JUNK_HINTS):
             continue
         return text
-    return _synopsis_from_paragraphs(html)
-
-
-def _synopsis_from_paragraphs(html: str) -> str:
-    """兜底：老结构里 ``panel-body`` 下的长段落。"""
-    candidates = []
-    for match in re.finditer(r"<p[^>]*>(.*?)</p>", html, re.S):
-        text = re.sub(r"\s+", " ", strip_tags(match.group(1))).strip()
-        if len(text) >= 40 and re.search(r"[。！？!?]", text) and "http" not in text:
-            if not any(hint in text.lower() for hint in _JUNK_HINTS):
-                candidates.append(text)
-    return candidates[0] if candidates else ""
+    return ""
 
 
 def parse_detail(html: str, url: str = "") -> Movie | None:

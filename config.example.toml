@@ -23,7 +23,7 @@ sites = ["javdb", "jav321", "fanza"]
 min_size_mb = 100
 
 [translate]
-# google = 免费接口；openai = OpenAI 兼容接口（DeepSeek 等）；none = 不翻译
+# google = 免费接口；openai = OpenAI 兼容接口（DeepSeek 等）；local = 本机模型（Ollama/LM Studio）；none = 不翻译
 engine = "google"
 target = "zh-CN"
 # 相邻翻译请求的最小间隔（秒）与并发数
@@ -33,6 +33,9 @@ workers = 3
 # openai_url = "https://api.deepseek.com/chat/completions"
 # openai_api_key = ""
 # openai_model = "deepseek-chat"
+# engine = "local" 时填写（默认 Ollama）：
+# local_url = "http://127.0.0.1:11434/v1/chat/completions"
+# local_model = "qwen2.5:7b"
 
 [organize]
 # 支持变量：{actress} {num} {title} {original_title} {maker} {series} {date} {year}

@@ -13,7 +13,7 @@ from javflow.localize import localize
 class FakeTranslator:
     """把日文替换成可识别的中文。"""
 
-    def translate(self, text: str) -> str:
+    def translate(self, text: str, *, names=(), source: str = "") -> str:
         return text.replace("日本語", "中文").replace("テスト", "测试")
 
 

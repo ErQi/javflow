@@ -53,6 +53,33 @@ def load_romaji(client: HttpClient, names: list[str]) -> dict[str, str]:
     return data
 
 
+def replace_romanized(title: str, name: str, roman: str) -> str:
+    """把标题里的罗马字人名换回原名（支持词序颠倒、大小写不同）。"""
+    roman = (roman or "").strip()
+    if not roman or not name:
+        return title
+    # 1) 整串匹配
+    for variant in {roman, roman.replace(" ", "")}:
+        if len(variant) >= 5 and variant.lower() in title.lower():
+            return re.sub(re.escape(variant), name, title, flags=re.IGNORECASE)
+    # 2) 词窗匹配（Google 常把人名颠倒成 Umi Yakake / Nanasawa Mia）
+    want = sorted(token.lower() for token in re.findall(r"[A-Za-z][A-Za-z'\-]+", roman))
+    if len(want) < 2:
+        return title
+    tokens = list(re.finditer(r"[A-Za-z][A-Za-z'\-]+", title))
+    size = len(want)
+    for index in range(len(tokens) - size + 1):
+        window = tokens[index:index + size]
+        got = sorted(token.group(0).lower() for token in window)
+        if got != want:
+            continue
+        gap = title[window[0].end():window[-1].start()]
+        if gap.strip(" ・·,，-"):
+            continue
+        return title[:window[0].start()] + name + title[window[-1].end():]
+    return title
+
+
 def source_for(film, cache_title: str) -> str:
     if film.nfo and film.nfo.original_title:
         return film.nfo.original_title
@@ -86,12 +113,8 @@ def main(apply: bool) -> int:
         # 1) 罗马字人名 → 原名
         for name in sorted(film.actresses, key=len, reverse=True):
             roman = romaji.get(name, "")
-            if not roman:
-                continue
-            for variant in {roman, roman.replace(" ", "")}:
-                if len(variant) >= 5 and variant.lower() in new_body.lower():
-                    pattern = re.compile(re.escape(variant), re.IGNORECASE)
-                    new_body = pattern.sub(name, new_body)
+            if roman:
+                new_body = replace_romanized(new_body, name, roman)
         # 2) 术语纠正
         new_body = glossary.clean(new_body)
         new_body = glossary.post(new_body, source)

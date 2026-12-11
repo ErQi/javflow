@@ -41,15 +41,14 @@ class PolishReport:
 
 
 def is_junk_plot(plot: str, title: str) -> bool:
-    """页头行（标题 + 演员 + bittorrent/dmm）或明显不是简介的内容。"""
+    """页头行（标题 + 演员 + bittorrent/dmm）或明显不是简介的内容。
+
+    注意：不少正常简介会以标题开头，所以不能只看开头，必须命中下载区关键词。
+    """
     text = (plot or "").strip()
     if not text:
         return False
-    if _JUNK_HINTS.search(text):
-        return True
-    core = (title or "").strip()
-    core = re.sub(r"^[A-Za-z0-9]+-\d+[A-Za-z]?\s+", "", core)
-    return bool(core) and text.startswith(core[:12])
+    return bool(_JUNK_HINTS.search(text))
 
 
 def polish(

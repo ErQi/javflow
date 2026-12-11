@@ -58,6 +58,13 @@ def parse_detail(html: str, url: str = "") -> Movie | None:
         cover_url=cover,
         maker=brand.get("name", "") if isinstance(brand, dict) else "",
     )
+    subject = payload.get("subjectOf") or {}
+    if isinstance(subject, dict):
+        movie.release_date = str(subject.get("uploadDate") or "")[:10]
+        for actor in subject.get("actor") or []:
+            actor_name = actor.get("name") if isinstance(actor, dict) else str(actor)
+            if actor_name and actor_name not in movie.actresses:
+                movie.actresses.append(str(actor_name).strip())
     rating = payload.get("aggregateRating") or {}
     try:
         movie.rating = float(rating.get("ratingValue") or 0)
@@ -65,6 +72,14 @@ def parse_detail(html: str, url: str = "") -> Movie | None:
         pass
     if url:
         movie.sources["fanza"] = url
+    if payload.get("sku"):
+        movie.sources["fanza_cid"] = str(payload["sku"])
+    return movie
+
+
+def _build(cid: str, movie: Movie, video: VideoId) -> Movie:
+    movie.num = video.num
+    movie.sources["fanza_cid"] = cid
     return movie
 
 
@@ -72,13 +87,34 @@ class FanzaScraper:
     name = "fanza"
 
     def fetch(self, client: HttpClient, video: VideoId) -> Movie | None:
-        cid = to_cid(video.num)
-        if not cid:
+        base = to_cid(video.num)
+        if not base:
             return None
-        url = f"{BASE}/digital/videoa/-/detail/=/cid={cid}/"
-        response = client.get(url, headers=HEADERS)
-        movie = parse_detail(response.text, url)
-        if movie is None:
+        # 同一番号在 DMM 可能对应多个作品（例如 mikr00018 与 1mikr00018），
+        # 先都取一遍，再用演员名对齐；对不上时取发行时间最新的那个。
+        candidates: list[tuple[str, Movie]] = []
+        for cid in (base, "1" + base):
+            url = f"{BASE}/digital/videoa/-/detail/=/cid={cid}/"
+            try:
+                response = client.get(url, headers=HEADERS)
+            except Exception:  # noqa: BLE001 - 某个 cid 不存在就跳过
+                continue
+            movie = parse_detail(response.text, url)
+            if movie is not None:
+                candidates.append((cid, _build(cid, movie, video)))
+        if not candidates:
             return None
-        movie.num = video.num
-        return movie
+        if len(candidates) == 1:
+            return candidates[0][1]
+        wanted = {_norm(name) for name in video.actresses if name}
+        if wanted:
+            scored = [(len(wanted & {_norm(name) for name in movie.actresses}), movie)
+                      for _, movie in candidates]
+            best = max(scored, key=lambda item: item[0])
+            if best[0] > 0:
+                return best[1]
+        return max((movie for _, movie in candidates), key=lambda movie: movie.release_date or "")
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[\s　]+", "", (name or "")).lower()

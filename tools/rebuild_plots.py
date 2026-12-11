@@ -30,25 +30,28 @@ BACKUP = Path(r"G:\电影\jav\logs") / f"rebuild-{time.strftime('%Y%m%d-%H%M%S')
 WORKERS = 4
 
 
-def fetch(num: str, client: HttpClient) -> dict:
+def fetch(num: str, client: HttpClient, actresses: tuple[str, ...] = ()) -> dict:
     path = CACHE / f"{num}.json"
     if path.is_file():
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            cached = json.loads(path.read_text(encoding="utf-8"))
+            if "cid" in cached:  # 旧缓存没有 cid，重新取一次
+                return cached
         except (OSError, json.JSONDecodeError):
             pass
-    record = {"num": num, "source": "", "plot": ""}
+    record = {"num": num, "source": "", "plot": "", "cid": "", "name": ""}
     try:
-        movie = FanzaScraper().fetch(client, VideoId(num=num, raw=num))
+        movie = FanzaScraper().fetch(client, VideoId(num=num, raw=num, actresses=actresses))
         if movie and movie.plot:
-            record.update(source="fanza", plot=movie.plot)
+            record.update(source="fanza", plot=movie.plot, name=movie.title,
+                          cid=movie.sources.get("fanza_cid", ""))
     except Exception:  # noqa: BLE001 - FANZA 没有就换 JAV321
         pass
     if not record["plot"]:
         try:
             movie = Jav321Scraper().fetch(client, VideoId(num=num, raw=num))
             if movie and movie.plot:
-                record.update(source="jav321", plot=movie.plot)
+                record.update(source="jav321", plot=movie.plot, name=movie.title)
         except Exception:  # noqa: BLE001
             pass
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -68,7 +71,7 @@ def main(apply: bool) -> int:
 
     changed = cleared = skipped = 0
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        futures = {pool.submit(fetch, film.num, client): film for film in films}
+        futures = {pool.submit(fetch, film.num, client, tuple(film.actresses)): film for film in films}
         done = 0
         for future in as_completed(futures):
             film = futures[future]

@@ -43,7 +43,8 @@ def main(apply: bool, limit: int | None = None, offset: int = 0) -> int:
             record = json.loads(path.read_text(encoding="utf-8"))
         else:
             try:
-                movie = scraper.fetch(client, VideoId(num=film.num, raw=film.num))
+                movie = scraper.fetch(client, VideoId(num=film.num, raw=film.num,
+                                                       actresses=tuple(film.actresses)))
             except Exception as exc:  # noqa: BLE001
                 print(f"[{index}/{len(pool)}] {film.num} ERR {str(exc)[:80]}", flush=True)
                 failed += 1

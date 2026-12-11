@@ -12,6 +12,8 @@ class VideoId:
     num: str
     raw: str = ""
     kind: str = "dvd"  # dvd | fc2 | cid
+    #: 已知的演员（修库时用来在“同番号多个作品”里挑对的那一个）
+    actresses: tuple[str, ...] = ()
 
     def __str__(self) -> str:
         return self.num

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import urllib.request
 from pathlib import Path
 
 REPO = "ErQi/javflow"
-VERSION = Path("javflow/__init__.py").read_text(encoding="utf-8").split('"')[1]
+VERSION = re.search(r'__version__\s*=\s*"([^"]+)"',
+                    Path("javflow/__init__.py").read_text(encoding="utf-8")).group(1)
 TAG = f"v{VERSION}"
 NAME = f"JavFlow {VERSION}：刮削过程逐部展示标题/简介/演员"
 BODY = """\

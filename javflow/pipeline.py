@@ -18,9 +18,9 @@ from .identify import identify
 from .inventory import Inventory, build_inventory
 from .localize import localize
 from .models import Movie, VideoId
-from .organize import move_video, save_images, target_dir, write_nfo
+from .organize import move_video, save_images, strip_actress_suffix, target_dir, write_nfo
 from .polish import polish
-from .progress import LiveStatus
+from .progress import LiveStatus, render_scrape_failure, render_scrape_item
 from .scanner import InputScan, LibraryStats, human_size, scan_input, scan_library
 from .scrapers import Scraper, scrape
 from .scrapers.fanza import FanzaScraper
@@ -44,6 +44,10 @@ class ScrapedItem:
     video: VideoId
     movie: Movie
     destination: Path
+    library: Path
+    cover_bytes: int = 0
+    translated: list[str] = field(default_factory=list)
+    elapsed: float = 0.0
 
 
 @dataclass
@@ -248,20 +252,28 @@ class Pipeline:
             local_model=self.settings.translate.local_model,
             glossary=self.glossary,
         )
-        status = LiveStatus("刮削")
-        try:
-            for index, media in enumerate(media_files, start=1):
-                video = identify(media.path)
-                if video is None:
-                    report.skipped.append((media.path, "无法识别番号"))
-                    continue
-                status.update(f"{video.num}（{index}/{len(media_files)}）")
-                try:
-                    self._process_one(media.path, video, scrapers, translator, report)
-                except Exception as exc:  # noqa: BLE001 - 单部失败继续处理其余
-                    self.logger.exception("整理失败：%s", media.path)
-                    report.failed.append((media.path, str(exc)))
-        finally:
+        status = None
+        total = len(media_files)
+        for index, media in enumerate(media_files, start=1):
+            video = identify(media.path)
+            if video is None:
+                report.skipped.append((media.path, "无法识别番号"))
+                print(render_scrape_failure(index, total, media.path.name, "无法识别番号"))
+                continue
+            status = LiveStatus(f"刮削 {index}/{total}")
+            try:
+                item = self._process_one(media.path, video, scrapers, translator, report, status)
+            except Exception as exc:  # noqa: BLE001 - 单部失败继续处理其余
+                status.close()
+                status = None
+                self.logger.exception("整理失败：%s", media.path)
+                report.failed.append((media.path, str(exc)))
+                print(render_scrape_failure(index, total, video.num, str(exc)))
+                continue
+            status.close()
+            status = None
+            print(render_scrape_item(index, total, item))
+        if status is not None:
             status.close()
 
         metrics = {
@@ -608,23 +620,37 @@ class Pipeline:
         scrapers: list[Scraper],
         translator: Translator,
         report: ScrapeReport,
-    ) -> None:
+        status: "LiveStatus | None" = None,
+    ) -> ScrapedItem:
+        started = time.monotonic()
         try:
             added = source.stat().st_ctime
         except OSError:
             added = 0.0
         if added and not video.added_at:
             video = replace(video, added_at=added)
+        if status:
+            status.update(f"{video.num} 抓取元数据")
         movie = scrape(self.client, video, scrapers)
         if movie is None:
             raise RuntimeError("所有站点均未获取到影片信息")
+        translated: list[str] = []
         if movie.title and needs_translation(movie.title):
+            if status:
+                status.update(f"{video.num} 翻译标题")
             movie.title = translator.translate(movie.title, names=movie.actresses)
+            translated.append("标题")
         if movie.plot and needs_translation(movie.plot):
+            if status:
+                status.update(f"{video.num} 翻译简介")
             movie.plot = translator.translate(movie.plot, names=movie.actresses)
+            translated.append("简介")
         if not movie.plot:
             self.logger.info("%s 没有简介", video.num)
+        movie.title = strip_actress_suffix(movie.title, movie.actresses)
 
+        if status:
+            status.update(f"{video.num} 下载封面")
         cover_bytes = None
         for url in (movie.fanart_url, movie.cover_url):
             if not url:
@@ -641,12 +667,26 @@ class Pipeline:
             movie, self.settings.library_dir, self.settings.organize.folder_pattern,
             max_title=self.settings.organize.max_title,
         )
+        if status:
+            status.update(f"{video.num} 写 NFO 与封面")
         destination.mkdir(parents=True, exist_ok=True)
         write_nfo(movie, destination / "movie.nfo")
         save_images(cover_bytes, destination, crop_bias=self.settings.organize.crop_bias)
+        if status:
+            status.update(f"{video.num} 移动文件")
         move_video(source, destination, movie.num)
         report.processed += 1
         self.logger.info("整理完成：%s -> %s", source.name, destination)
+        return ScrapedItem(
+            source=source,
+            video=video,
+            movie=movie,
+            destination=destination,
+            library=self.settings.library_dir,
+            cover_bytes=len(cover_bytes),
+            translated=translated,
+            elapsed=time.monotonic() - started,
+        )
 
     # ------------------------------------------------------------ refresh
 

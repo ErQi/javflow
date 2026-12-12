@@ -34,7 +34,6 @@ def truncate_display(text: str, limit: int) -> str:
 
 class LiveStatus:
     """单行原地刷新的进度条。
-
     - 终端（TTY）：``\\r`` 原地刷新，显示“前缀 + 当前动作 + 已用秒数”；
     - 重定向/管道：每 3 秒输出一行，避免刷屏；
     - 即使上游静默，也会按秒刷新已用时间，明确“仍在运行”。
@@ -135,3 +134,44 @@ class LiveStatus:
             self.stream.flush()
         except (OSError, ValueError):
             pass
+
+
+# ---------------------------------------------------------------- 刮削明细
+
+
+def _mb(size: int) -> str:
+    return f"{size / 1024 / 1024:.1f} MB" if size else ""
+
+
+def render_scrape_item(index: int, total: int, item) -> str:
+    """把一部影片的刮削结果排成多行，供控制台逐条展示。"""
+    movie = item.movie
+    actresses = "、".join(movie.actresses) if movie.actresses else "未知演员"
+    lines = [f"[{index}/{total}] {item.video.num}  {actresses}"]
+    title = f"{movie.num} {movie.title}".strip() if movie.num else movie.title
+    lines.append(f"    标题  {truncate_display(title, 72)}")
+    if movie.original_title and movie.original_title != movie.title:
+        lines.append(f"    原名  {truncate_display(movie.original_title, 72)}")
+    plot = (movie.plot or "").strip()
+    if plot:
+        lines.append(f"    简介  {len(plot)} 字：{truncate_display(plot, 60)}")
+    else:
+        lines.append("    简介  （无）")
+    meta = []
+    sites = [name for name in sorted(movie.sources) if not name.endswith("_cid")]
+    if sites:
+        meta.append("来源 " + "、".join(sites))
+    if item.cover_bytes:
+        meta.append(f"封面 {_mb(item.cover_bytes)}")
+    if item.translated:
+        meta.append("翻译 " + "+".join(item.translated))
+    if movie.release_date:
+        meta.append(movie.release_date)
+    if meta:
+        lines.append("    " + "   ".join(meta))
+    lines.append(f"    归档  {item.destination.relative_to(item.library)}  （{item.elapsed:.1f}s）")
+    return "\n".join(lines)
+
+
+def render_scrape_failure(index: int, total: int, name: str, reason: str) -> str:
+    return f"[{index}/{total}] {name}\n    × {reason}"

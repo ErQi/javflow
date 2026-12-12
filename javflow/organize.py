@@ -14,6 +14,19 @@ from .models import Movie
 _ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
+def strip_actress_suffix(text: str, actresses: list[str]) -> str:
+    """去掉标题末尾拼着的演员名（JavDB/JAV321 常见）。"""
+    result = (text or "").strip()
+    changed = True
+    while changed:
+        changed = False
+        for name in actresses:
+            if name and result.endswith(name):
+                result = result[: -len(name)].rstrip(" 　-、,。")
+                changed = True
+    return result
+
+
 def safe_component(text: str, limit: int = 80) -> str:
     """把字符串变成合法的路径片段。"""
     cleaned = _ILLEGAL.sub("_", (text or "").strip())

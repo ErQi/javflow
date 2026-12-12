@@ -75,11 +75,11 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ```
 dist\JavFlow.exe                              # 单文件，可直接双击（无需 Python）
-dist\JavFlow-0.3.0-windows-x64\               # 可直接运行的目录（exe + config + 待处理/媒体库/Avatar）
-dist\JavFlow-0.3.0-windows-x64.zip            # 分发压缩包
+dist\JavFlow-0.3.1-windows-x64\               # 可直接运行的目录（exe + config + 待处理/媒体库/Avatar）
+dist\JavFlow-0.3.1-windows-x64.zip            # 分发压缩包
 ```
 
-把 `JavFlow-0.3.0-windows-x64` 整个目录拷到任意位置，双击 `JavFlow.exe` 即可运行；
+把 `JavFlow-0.3.1-windows-x64` 整个目录拷到任意位置，双击 `JavFlow.exe` 即可运行；
 也可以只拷 `JavFlow.exe`，把它和 `config.toml` 放在同一目录（或上一级目录）。
 
 ## 配置说明
@@ -146,6 +146,22 @@ python tools/mine_glossary.py --limit 200
 - 所有请求（站点、封面、翻译、头像）都走 `network.proxy`；
 - 请求间至少间隔 `network.interval` 秒，429/5xx 指数退避重试（上限 30 秒）；
 - 使用桌面浏览器 UA 与 `Accept-Language`；失败只影响单部影片/单张头像，不会中断整批。
+
+## 控制台输出
+
+刮削时逐部打印抓到的内容，跑完再看也一眼能对上：
+
+```
+▶ [2/4] 刮削、翻译与归档
+[1/2] PPPE-456  桃園怜奈
+    标题  PPPE-456 我女朋友的姐姐用她的巨乳和中出来诱惑我
+    原名  彼女のお姉さんは巨乳と中出しOKで僕を誘惑 桃園怜奈
+    简介  129 字：当我和我最喜欢的女朋友在她家做爱时……我姐姐目睹了我！
+    来源 javdb、jav321、fanza   封面 1.2 MB   翻译 标题+简介   2026-11-13
+    归档  桃園怜奈\[PPPE-456] 我女朋友的姐姐用她的巨乳和中出来诱惑我  （9.4s）
+```
+
+抓取失败时打印 `[2/2] XXX-123` + 失败原因，失败的文件留在待处理目录。
 
 ## 退出码与日志
 
